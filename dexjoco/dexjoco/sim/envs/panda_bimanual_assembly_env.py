@@ -118,16 +118,16 @@ class PandaBimanualAssemblyGymEnv(MujocoGymEnv):
         self._allegro_ctrl_ids = np.asarray(allegro_ids, dtype=int)
 
         self._allegro_dof_right_ids = np.asarray(
-            [int(self._model.joint(n).qposadr) for n in self._allegro_joint_right_names],
+            [int(self._model.joint(n).qposadr[0]) for n in self._allegro_joint_right_names],
             dtype=int,
         )
         self._allegro_dof_left_ids = np.asarray(
-            [int(self._model.joint(n).qposadr) for n in self._allegro_joint_left_names],
+            [int(self._model.joint(n).qposadr[0]) for n in self._allegro_joint_left_names],
             dtype=int,
         )
 
-        self._mocap_right_id = int(self._model.body("target_right").mocapid)
-        self._mocap_left_id = int(self._model.body("target_left").mocapid)
+        self._mocap_right_id = int(self._model.body("target_right").mocapid[0])
+        self._mocap_left_id = int(self._model.body("target_left").mocapid[0])
 
         # Object handles
         self._peg_joint_id = self._model.joint("industreal_round_peg_8mm_joint").id

@@ -211,8 +211,10 @@ class DexJoCoOpenPIEnv:
             l_rotvec = action[25:28]
             l_hand = action[28:44]
 
-            r_quat = R.from_rotvec(r_rotvec).as_quat(scalar_first=True)
-            l_quat = R.from_rotvec(l_rotvec).as_quat(scalar_first=True)
+            # Websocket-decoded action arrays can be read-only, while newer
+            # SciPy Rotation implementations require a writable buffer.
+            r_quat = R.from_rotvec(r_rotvec.copy()).as_quat(scalar_first=True)
+            l_quat = R.from_rotvec(l_rotvec.copy()).as_quat(scalar_first=True)
 
             return np.concatenate([r_xyz, r_quat, l_xyz, l_quat, r_hand, l_hand])
         else:
@@ -220,7 +222,7 @@ class DexJoCoOpenPIEnv:
             rotvec = action[3:6]
             hand = action[6:22]
 
-            quat = R.from_rotvec(rotvec).as_quat(scalar_first=True)
+            quat = R.from_rotvec(rotvec.copy()).as_quat(scalar_first=True)
 
             return np.concatenate([xyz, quat, hand])
 
