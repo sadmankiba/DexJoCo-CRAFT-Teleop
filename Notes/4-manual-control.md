@@ -153,8 +153,11 @@ generated videos are:
 
 ```text
 outputs/manual_water_plant_allegro_random.mp4
-outputs/manual_water_plant_craft_sweep.mp4
+outputs/manual_water_plant_craft_aligned_front_final.mp4
+outputs/manual_water_plant_craft_aligned_wrist_final.mp4
 ```
 
 Both videos were checked as H.264, `640 x 640`, 30 FPS files and visually
 inspected to confirm that the arm and selected hand are attached and move.
+The aligned CRAFT videos use the Allegro-palm / CRAFT-finger hybrid mount
+described in [`5-arm-hand-model.md`](5-arm-hand-model.md).

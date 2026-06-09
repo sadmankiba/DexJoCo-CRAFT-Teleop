@@ -14,6 +14,7 @@ from ..controllers import opspace
 from ..mujoco_gym_env import MujocoGymEnv
 from ..rendering import MujocoRenderer
 from .hand_models import (
+    ALLEGRO_HOME,
     ALLEGRO_JOINT_NAMES,
     HandType,
     allegro_compatible_state,
@@ -627,6 +628,7 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
                     ranges[14],
                 )
             )
+            ranges[12] += ALLEGRO_HOME[12]
         return names, ranges[:, 0], ranges[:, 1]
 
     def close(self):

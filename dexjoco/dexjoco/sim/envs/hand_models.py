@@ -99,6 +99,29 @@ CRAFT_JOINT_NAMES = tuple(
 _CRAFT_REPO = Path(__file__).resolve().parents[5] / "CRAFT-hand-MJCF"
 _CRAFT_XML = _CRAFT_REPO / "craft_hand_robosuite.xml"
 
+# Solved from corresponding neutral-pose finger-link mesh centers. This places
+# CRAFT's finger length and spread axes in the same attachment-site frame as
+# the original Allegro hand.
+CRAFT_MOUNT_POS = np.asarray((-0.01324133, -0.01188763, -0.05111532))
+CRAFT_MOUNT_QUAT = np.asarray(
+    (0.50200836, -0.49846561, -0.49800248, 0.50151089)
+)
+CRAFT_DIGIT_OFFSETS = {
+    "index1": (-0.028115, 0.0, -0.002555),
+    "middle1": (-0.000132, 0.0, 0.005007),
+    "ring1": (0.028247, 0.0, -0.002452),
+    "pinky1": (0.056425, 0.0, -0.009911),
+    "thumbmcp": (-0.033758, 0.014369, -0.027598),
+}
+CRAFT_DIGIT_QUATS = {
+    "thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494),
+}
+CRAFT_MOVING_BODY_NAMES = tuple(
+    f"{digit}{link}"
+    for digit in ("index", "middle", "ring", "pinky")
+    for link in (1, 2, 3, 4)
+) + ("thumbmcp", "thumb2", "thumb3", "thumb4")
+
 
 def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
     """Map 16 Allegro joint targets to CRAFT's 15 actuator targets."""
@@ -112,7 +135,9 @@ def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
     index = digit(allegro[0:4])
     middle = digit(allegro[4:8])
     ring = digit(allegro[8:12])
-    thumb = digit(allegro[12:16])
+    thumb_values = allegro[12:16].copy()
+    thumb_values[0] -= ALLEGRO_HOME[12]
+    thumb = digit(thumb_values)
     return np.asarray((*index, *middle, *ring, *ring, *thumb), dtype=np.float64)
 
 
@@ -126,7 +151,7 @@ def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
         return float(values[0]), float(values[1]), float(values[2]), float(values[2])
 
     ring = 0.5 * (craft[6:9] + craft[9:12])
-    return np.asarray(
+    allegro = np.asarray(
         (
             *digit(craft[0:3]),
             *digit(craft[3:6]),
@@ -135,10 +160,12 @@ def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
         ),
         dtype=np.float64,
     )
+    allegro[12] += ALLEGRO_HOME[12]
+    return allegro
 
 
 def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
-    """Replace the included Allegro subtree with external CRAFT MJCF."""
+    """Compose an Allegro-palm / CRAFT-finger hybrid at the Panda wrist."""
     if not _CRAFT_XML.is_file():
         raise FileNotFoundError(
             f"CRAFT model not found at {_CRAFT_XML}. Keep CRAFT-hand-MJCF next to dexjoco."
@@ -153,10 +180,25 @@ def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
     for exclude in list(scene.excludes):
         if exclude.bodyname1.startswith("allegro_"):
             scene.delete(exclude)
-    scene.delete(scene.body("allegro_attachment"))
+    for name in ("ff_base", "mf_base", "rf_base", "th_base"):
+        scene.delete(scene.body(name))
 
     craft = mujoco.MjSpec.from_file(str(_CRAFT_XML))
+    craft_base = craft.body("base")
+    craft_base.pos = CRAFT_MOUNT_POS
+    craft_base.quat = CRAFT_MOUNT_QUAT
+    for geom in list(craft.body("palm").geoms):
+        craft.delete(geom)
+    craft.delete(craft.body("eef"))
+    for body_name, offset in CRAFT_DIGIT_OFFSETS.items():
+        craft.body(body_name).pos = offset
+    for body_name, quat in CRAFT_DIGIT_QUATS.items():
+        craft.body(body_name).quat = quat
     scene.attach(craft, site="attachment_site", prefix=CRAFT_PREFIX)
+    for body_name in CRAFT_MOVING_BODY_NAMES:
+        exclude = scene.add_exclude()
+        exclude.bodyname1 = "allegro_palm"
+        exclude.bodyname2 = CRAFT_PREFIX + body_name
     return scene.compile()
 
 

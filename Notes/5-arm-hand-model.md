@@ -296,12 +296,13 @@ more invasive than the MJCF composition alone suggests.
 
 ## CRAFT integration in `water_plant`
 
-The single-arm `water_plant` environment now supports `hand="allegro"` and
+The single-arm `water_plant` environment supports `hand="allegro"` and
 `hand="craft"`. CRAFT integration follows the compatibility path above:
 
 - `hand_models.py` loads the existing water-plant arena with `MjSpec`, removes
-  the included Allegro body, actuators, sensors, and exclusions, then attaches
-  `CRAFT-hand-MJCF/craft_hand_robosuite.xml` at `attachment_site`.
+  the Allegro fingers, actuators, sensors, and exclusions, then attaches the
+  finger mechanism from `CRAFT-hand-MJCF/craft_hand_robosuite.xml` at
+  `attachment_site`.
 - CRAFT meshes and MJCF remain in the sibling `CRAFT-hand-MJCF` repository;
   DexJoCo does not copy them or maintain a duplicate Panda-CRAFT XML.
 - The compiled CRAFT scene retains the five equality constraints that couple
@@ -321,7 +322,41 @@ Allegro ring -> CRAFT ring and CRAFT pinky
 
 CRAFT state is converted back to the 16-value observation by duplicating each
 coupled value into medial and distal slots and averaging CRAFT ring/pinky for
-the Allegro ring slots.
+the Allegro ring slots. The mapping also accounts for the neutral thumb-base
+offset: Allegro's `0.263 rad` home value maps to CRAFT's aligned physical
+thumb-base value of `0`.
+
+### Allegro-aligned hybrid mount
+
+The standalone CRAFT base is long and its original mount orientation points
+the fingers in a different direction from DexJoCo's Allegro hand. Attaching
+that model without adjustment changes the hand workspace substantially.
+
+The composed model therefore uses an Allegro-palm / CRAFT-finger hybrid:
+
+- The original Allegro wrist attachment and palm visual/collision geometry
+  remain in exactly the same pose.
+- The long CRAFT base mesh and unused CRAFT end-effector visualization sites
+  are omitted.
+- A solved rigid mount transform aligns CRAFT's finger-length and
+  finger-spread axes with the neutral Allegro hand.
+- Small per-digit offsets align index, middle, and ring with their Allegro
+  counterparts. Pinky is placed one finger spacing beyond ring.
+- The CRAFT thumb receives an additional rigid transform to align its neutral
+  link centers with the Allegro thumb.
+- Contact exclusions between the retained Allegro palm and CRAFT moving links
+  prevent the hybrid interface from blocking finger motion.
+
+The mount transform was fitted from corresponding neutral-pose mesh centers.
+After fitting, corresponding index, middle, ring, and thumb link centers are
+about `0.83 cm` apart on average, with a maximum difference of about
+`1.63 cm`. Exact mesh overlap is impossible because the two hands have
+different link lengths, finger widths, and thumb construction.
+
+The resulting mount preserves the original Allegro palm footprint and places
+CRAFT's task-relevant finger workspace close to the Allegro workspace. This
+is more suitable for evaluating Allegro-trained policies through the
+Allegro-to-CRAFT action mapping than attaching the unmodified CRAFT base.
 
 This first integration is intentionally limited to the single-arm
 `water_plant` task. Other tasks can adopt it by using the same model
