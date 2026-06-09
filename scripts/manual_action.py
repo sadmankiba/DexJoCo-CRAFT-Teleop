@@ -33,12 +33,18 @@ def _parse_args() -> argparse.Namespace:
         )
     )
     parser.add_argument("--env", choices=single_arm_envs, default="water_plant")
+    parser.add_argument(
+        "--hand",
+        choices=("allegro", "craft"),
+        default="allegro",
+        help="Hand model. CRAFT is currently supported by water_plant only.",
+    )
     parser.add_argument("--mode", choices=("random", "sweep"), default="sweep")
     parser.add_argument(
         "--video-path",
         type=Path,
         default=None,
-        help="Output MP4 path. Defaults to outputs/manual_<env>_<mode>.mp4.",
+        help="Output MP4 path. Defaults to outputs/manual_<env>_<hand>_<mode>.mp4.",
     )
     parser.add_argument(
         "--camera",
@@ -95,8 +101,11 @@ def _action_with_rotation_delta(
 
 
 def _hand_control_spec(env) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Return Allegro actuator joint names and their joint limits."""
+    """Return hand-interface names and physical control limits."""
     raw_env = env.unwrapped
+    if hasattr(raw_env, "manual_hand_control_spec"):
+        return raw_env.manual_hand_control_spec()
+
     names = []
     ranges = []
     for actuator_id in raw_env._allegro_ctrl_ids:
@@ -116,7 +125,7 @@ def random_actions(
     rotation_range: float,
     rng: np.random.Generator,
 ) -> Iterator[np.ndarray]:
-    """Yield independently sampled arm target and Allegro joint actions."""
+    """Yield independently sampled arm target and hand-interface actions."""
     position_low = initial_action[:3] - position_range
     position_high = initial_action[:3] + position_range
 
@@ -199,24 +208,29 @@ def _choose_camera(obs: dict, requested_camera: str) -> str:
 
 def main() -> None:
     args = _parse_args()
+    if args.hand == "craft" and args.env != "water_plant":
+        raise ValueError("--hand craft is currently supported only with --env water_plant.")
     if args.steps <= 0 or args.steps_per_segment <= 0:
         raise ValueError("--steps and --steps-per-segment must be positive.")
     if args.position_range <= 0 or args.rotation_range <= 0:
         raise ValueError("--position-range and --rotation-range must be positive.")
 
     video_path = args.video_path or Path(
-        f"outputs/manual_{args.env}_{args.mode}.mp4"
+        f"outputs/manual_{args.env}_{args.hand}_{args.mode}.mp4"
     )
     video_path.parent.mkdir(parents=True, exist_ok=True)
 
     config = CONFIG_MAPPING[args.env]()
-    env = config.get_environment(
+    environment_kwargs = dict(
         policy_mode=True,
         render_mode="rgb_array",
         randomize=args.randomize,
         seed=args.seed,
         randomize_dynamics=args.randomize_dynamics,
     )
+    if args.env == "water_plant":
+        environment_kwargs["hand"] = args.hand
+    env = config.get_environment(**environment_kwargs)
 
     writer = None
     try:
@@ -226,8 +240,12 @@ def main() -> None:
         hand_names, hand_low, hand_high = _hand_control_spec(env)
 
         print(f"Environment: {args.env}")
+        print(f"Hand: {args.hand}")
         print(f"Mode: {args.mode}")
-        print(f"Action layout: target xyz (3), target quaternion wxyz (4), Allegro joints (16)")
+        print(
+            "Action layout: target xyz (3), target quaternion wxyz (4), "
+            "Allegro-compatible hand controls (16)"
+        )
         print(
             "Panda arm controls are end-effector pose targets; direct Panda joint "
             "position control is not exposed by the task action interface."

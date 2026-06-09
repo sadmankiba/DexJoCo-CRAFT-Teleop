@@ -9,10 +9,10 @@ class SingleArmPolicyWrapper(gym.ActionWrapper):
       - shape: (23,)
       - action[0:3]: end-effector target position, xyz
       - action[3:7]: end-effector target quaternion, wxyz
-      - action[7:23]: Allegro hand joint targets, 16 values
+      - action[7:23]: Allegro-compatible hand joint targets, 16 values
 
     Raw single-arm tasks consume the same 23-dimensional array:
-      - [target_position_3, target_quaternion_4, allegro_joints_16]
+      - [target_position_3, target_quaternion_4, hand_joints_16]
     """
 
     def __init__(self, env):

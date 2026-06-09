@@ -293,3 +293,37 @@ to centralize hand specifications: joint names, actuator names, sensor names,
 home pose, action size, and side-specific ordering. At present, these details
 are repeated across task environment files, which makes a truly different hand
 more invasive than the MJCF composition alone suggests.
+
+## CRAFT integration in `water_plant`
+
+The single-arm `water_plant` environment now supports `hand="allegro"` and
+`hand="craft"`. CRAFT integration follows the compatibility path above:
+
+- `hand_models.py` loads the existing water-plant arena with `MjSpec`, removes
+  the included Allegro body, actuators, sensors, and exclusions, then attaches
+  `CRAFT-hand-MJCF/craft_hand_robosuite.xml` at `attachment_site`.
+- CRAFT meshes and MJCF remain in the sibling `CRAFT-hand-MJCF` repository;
+  DexJoCo does not copy them or maintain a duplicate Panda-CRAFT XML.
+- The compiled CRAFT scene retains the five equality constraints that couple
+  each medial and distal finger joint.
+- The environment keeps the 23-value single-arm policy action and 16-value
+  hand observation, so existing wrappers and policy-facing code do not need a
+  different action shape.
+
+The 16 Allegro-compatible values map to CRAFT's 15 actuators as follows:
+
+```text
+Allegro digit [sideways, forward, medial, distal]
+    -> CRAFT digit [sideways, forward, average(medial, distal)]
+
+Allegro ring -> CRAFT ring and CRAFT pinky
+```
+
+CRAFT state is converted back to the 16-value observation by duplicating each
+coupled value into medial and distal slots and averaging CRAFT ring/pinky for
+the Allegro ring slots.
+
+This first integration is intentionally limited to the single-arm
+`water_plant` task. Other tasks can adopt it by using the same model
+composition and generic hand-control path; bimanual support still requires
+side-specific naming and mappings.

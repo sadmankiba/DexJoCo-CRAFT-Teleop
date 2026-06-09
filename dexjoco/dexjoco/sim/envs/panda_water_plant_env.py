@@ -13,13 +13,20 @@ from scipy.spatial.transform import Rotation as R
 from ..controllers import opspace
 from ..mujoco_gym_env import MujocoGymEnv
 from ..rendering import MujocoRenderer
+from .hand_models import (
+    ALLEGRO_JOINT_NAMES,
+    HandType,
+    allegro_compatible_state,
+    compose_water_plant_craft_model,
+    hand_actuator_names,
+    hand_home,
+    hand_joint_names,
+    hand_targets,
+)
 
 _HERE = Path(__file__).parent
 _XML_PATH = _HERE / "xmls" / "arena_arm_hand_plant.xml"
 _PANDA_HOME = np.asarray((0, -0.785, 0, -2.35, 0, 1.57, np.pi / 4))  # Origin
-_ALLEGRO_HOME = np.asarray(
-    (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.263, 0, 0, 0), dtype=np.float32
-)
 _SPRAY_SAMPLE_LOW = np.array([-0.35, -0.25], dtype=np.float64)
 _SPRAY_SAMPLE_HIGH = np.array([-0.30, -0.20], dtype=np.float64)
 _PLANT_SAMPLE_LOW = np.array([-0.10, 0.15], dtype=np.float64)
@@ -30,63 +37,6 @@ _TRIGGER_RELEASE_THRESHOLD = 0.25
 _TRIGGER_PULL_THRESHOLD = 0.34
 _SUCCESS_STEPS_REQUIRED = 30
 
-_ALLEGRO_JOINT_NAMES = (
-    "ffj0",
-    "ffj1",
-    "ffj2",
-    "ffj3",
-    "mfj0",
-    "mfj1",
-    "mfj2",
-    "mfj3",
-    "rfj0",
-    "rfj1",
-    "rfj2",
-    "rfj3",
-    "thj0",
-    "thj1",
-    "thj2",
-    "thj3",
-)
-
-_ALLEGRO_ACTUATOR_NAMES = (
-    "ffa0",
-    "ffa1",
-    "ffa2",
-    "ffa3",
-    "mfa0",
-    "mfa1",
-    "mfa2",
-    "mfa3",
-    "rfa0",
-    "rfa1",
-    "rfa2",
-    "rfa3",
-    "tha0",
-    "tha1",
-    "tha2",
-    "tha3",
-)
-
-_ALLEGRO_SENSOR_NAMES = (
-    "allegro_right/ffj0_pos",
-    "allegro_right/ffj1_pos",
-    "allegro_right/ffj2_pos",
-    "allegro_right/ffj3_pos",
-    "allegro_right/mfj0_pos",
-    "allegro_right/mfj1_pos",
-    "allegro_right/mfj2_pos",
-    "allegro_right/mfj3_pos",
-    "allegro_right/rfj0_pos",
-    "allegro_right/rfj1_pos",
-    "allegro_right/rfj2_pos",
-    "allegro_right/rfj3_pos",
-    "allegro_right/thj0_pos",
-    "allegro_right/thj1_pos",
-    "allegro_right/thj2_pos",
-    "allegro_right/thj3_pos",
-)
-
 _TABLE_LEG_NAMES = (
     "table_leg_1",
     "table_leg_2",
@@ -95,7 +45,7 @@ _TABLE_LEG_NAMES = (
 )
 
 # Number of Allegro joints expected
-_N_ALLEGRO = len(_ALLEGRO_JOINT_NAMES)
+_N_POLICY_HAND = len(ALLEGRO_JOINT_NAMES)
 
 
 class PandaWaterPlantGymEnv(MujocoGymEnv):
@@ -108,14 +58,25 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
         physics_dt: float = 0.002,
         hz=30,
         randomize_dynamics: bool = False,
+        hand: HandType = "allegro",
     ):
+        if hand not in ("allegro", "craft"):
+            raise ValueError(f"Unsupported hand {hand!r}; expected 'allegro' or 'craft'.")
+        self.hand = hand
         self.hz = hz
         self.randomize = randomize
         self.randomize_dynamics = randomize_dynamics
         self.image_obs = render_mode != "none"
 
+        model = (
+            compose_water_plant_craft_model(_XML_PATH) if hand == "craft" else None
+        )
         super().__init__(
-            xml_path=_XML_PATH, seed=seed, control_dt=control_dt, physics_dt=physics_dt
+            xml_path=_XML_PATH if model is None else None,
+            model=model,
+            seed=seed,
+            control_dt=control_dt,
+            physics_dt=physics_dt,
         )
 
         # Seed the RNGs used by environment randomization.
@@ -135,21 +96,23 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
 
         self._site_id = self._model.site("attachment_site").id
 
-        self._allegro_dof_ids = np.asarray(
-            [int(self._model.joint(n).qposadr[0]) for n in _ALLEGRO_JOINT_NAMES],
+        self._hand_joint_names = hand_joint_names(hand)
+        self._hand_actuator_names = hand_actuator_names(hand)
+        self._hand_dof_ids = np.asarray(
+            [int(self._model.joint(n).qposadr[0]) for n in self._hand_joint_names],
             dtype=int,
         )
-
-        # Get actuator ids
-        self._allegro_ctrl_ids = np.asarray(
-            [self._model.actuator(name).id for name in _ALLEGRO_ACTUATOR_NAMES],
+        self._hand_ctrl_ids = np.asarray(
+            [self._model.actuator(name).id for name in self._hand_actuator_names],
             dtype=int,
         )
-
-        # find qpos addresses for Allegro joints (None if missing)
-        for name in _ALLEGRO_JOINT_NAMES:
-            jid = int(self._model.joint(name).id)
-            self._model.jnt_qposadr[jid]
+        self._hand_controlled_dof_ids = np.asarray(
+            [
+                int(self._model.joint(self._model.actuator(name).trnid[0]).qposadr[0])
+                for name in self._hand_actuator_names
+            ],
+            dtype=int,
+        )
 
         self._mj_viewer = None
         if self.image_obs:
@@ -247,8 +210,8 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
             )
 
         self.action_space = spaces.Box(  # type: ignore[assignment]
-            low=np.full(7 + _N_ALLEGRO, -1.0, dtype=np.float32),
-            high=np.full(7 + _N_ALLEGRO, 1.0, dtype=np.float32),
+            low=np.full(7 + _N_POLICY_HAND, -1.0, dtype=np.float32),
+            high=np.full(7 + _N_POLICY_HAND, 1.0, dtype=np.float32),
             dtype=np.float32,
         )
 
@@ -439,7 +402,7 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
 
         # Reset arm to home position.
         self._data.qpos[self._panda_dof_ids] = _PANDA_HOME
-        self._data.qpos[self._allegro_dof_ids] = _ALLEGRO_HOME
+        self._data.qpos[self._hand_dof_ids] = hand_home(self.hand)
 
         mujoco.mj_forward(self._model, self._data)  # type: ignore
 
@@ -478,10 +441,17 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
         xyz = action[:3]
         wxyz_quat = action[3:7]
 
-        if action.shape[0] >= 7 + _N_ALLEGRO:
-            allegro_angles = np.asarray(action[7 : 7 + _N_ALLEGRO], dtype=np.float64)
+        if action.shape[0] >= 7 + _N_POLICY_HAND:
+            policy_hand_targets = np.asarray(
+                action[7 : 7 + _N_POLICY_HAND], dtype=np.float64
+            )
         else:
-            allegro_angles = np.zeros(_N_ALLEGRO, dtype=np.float64)
+            policy_hand_targets = np.zeros(_N_POLICY_HAND, dtype=np.float64)
+        physical_hand_targets = hand_targets(self.hand, policy_hand_targets)
+        control_ranges = self._model.actuator_ctrlrange[self._hand_ctrl_ids]
+        physical_hand_targets = np.clip(
+            physical_hand_targets, control_ranges[:, 0], control_ranges[:, 1]
+        )
 
         if not (np.allclose(xyz, 0.0) and np.allclose(wxyz_quat, 0.0)):
             self._data.mocap_pos[0] = xyz
@@ -502,7 +472,7 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            self._data.ctrl[self._allegro_ctrl_ids] = allegro_angles
+            self._data.ctrl[self._hand_ctrl_ids] = physical_hand_targets
 
             mujoco.mj_step(self._model, self._data)  # type: ignore
 
@@ -594,10 +564,8 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
         tcp_quat = self._data.sensor("franka/flange_quat").data
         tcp_pose = np.concatenate([tcp_pos, tcp_quat])
 
-        allegro_qpos = np.array(
-            [self._data.sensor(name).data for name in _ALLEGRO_SENSOR_NAMES],
-            dtype=np.float32,
-        )
+        physical_hand_qpos = self._data.qpos[self._hand_controlled_dof_ids]
+        policy_hand_qpos = allegro_compatible_state(self.hand, physical_hand_qpos)
 
         if self.image_obs:
             obs["images"] = {}
@@ -608,13 +576,58 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
 
         obs["state"] = {
             "tcp_pose": tcp_pose,
-            "gripper_pose": allegro_qpos,
+            "gripper_pose": policy_hand_qpos.astype(np.float32),
             "spray_ori_pose": self._spray_ori_pose,
             "plant_ori_pose": self._plant_ori_pose,
             "table_delta_height": np.asarray([self.delta_h], dtype=np.float64),
         }
 
         return obs
+
+    def manual_hand_control_spec(self) -> tuple[list[str], np.ndarray, np.ndarray]:
+        """Return names and physical ranges for the 16-value policy hand interface."""
+        ranges = self._model.actuator_ctrlrange[self._hand_ctrl_ids].copy()
+        names = list(self._hand_actuator_names)
+        if self.hand == "craft":
+            names = [
+                "craft_index_sideways",
+                "craft_index_forward",
+                "craft_index_coupled_medial",
+                "craft_index_coupled_distal",
+                "craft_middle_sideways",
+                "craft_middle_forward",
+                "craft_middle_coupled_medial",
+                "craft_middle_coupled_distal",
+                "craft_ring+pinky_sideways",
+                "craft_ring+pinky_forward",
+                "craft_ring+pinky_coupled_medial",
+                "craft_ring+pinky_coupled_distal",
+                "craft_thumb_sideways",
+                "craft_thumb_forward",
+                "craft_thumb_coupled_medial",
+                "craft_thumb_coupled_distal",
+            ]
+            ranges = np.asarray(
+                (
+                    ranges[0],
+                    ranges[1],
+                    ranges[2],
+                    ranges[2],
+                    ranges[3],
+                    ranges[4],
+                    ranges[5],
+                    ranges[5],
+                    ranges[6],
+                    ranges[7],
+                    ranges[8],
+                    ranges[8],
+                    ranges[12],
+                    ranges[13],
+                    ranges[14],
+                    ranges[14],
+                )
+            )
+        return names, ranges[:, 0], ranges[:, 1]
 
     def close(self):
         viewer = getattr(self, "_mj_viewer", None)

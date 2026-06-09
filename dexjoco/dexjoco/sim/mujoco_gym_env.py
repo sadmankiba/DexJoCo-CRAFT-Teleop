@@ -20,14 +20,21 @@ class MujocoGymEnv(gym.Env):
 
     def __init__(
         self,
-        xml_path: Path,
+        xml_path: Optional[Path] = None,
         seed: int = 0,
         control_dt: float = 0.02,
         physics_dt: float = 0.002,
         time_limit: float = float("inf"),
         render_spec: GymRenderingSpec = GymRenderingSpec(),
+        model: Optional[mujoco.MjModel] = None,
     ):
-        self._model = mujoco.MjModel.from_xml_path(xml_path.as_posix())
+        if (xml_path is None) == (model is None):
+            raise ValueError("Provide exactly one of xml_path or model.")
+        self._model = (
+            model
+            if model is not None
+            else mujoco.MjModel.from_xml_path(xml_path.as_posix())  # type: ignore[union-attr]
+        )
         self._model.vis.global_.offwidth = render_spec.width
         self._model.vis.global_.offheight = render_spec.height
         self._data = mujoco.MjData(self._model)
