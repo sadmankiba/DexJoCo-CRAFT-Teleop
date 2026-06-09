@@ -149,6 +149,7 @@ def receive_actions(
     while True:
         try:
             action_chunk: ActionChunk = action_queue.get_nowait()
+            print("timestamp:", action_chunk.timestamp, "Received action chunk", action_chunk.action, flush=True)
 
             # Chunk timestamp comes from observation, so it should not exceed now_timestamp.
             assert action_chunk.timestamp <= now_timestamp
@@ -196,6 +197,7 @@ def receive_actions(
                     action[action_idx],
                     interp_t,
                 )
+                print("timestamp:", ts, "Interpolated action:", interp_action, flush=True)
                 actions_buffer[buffer_idx] = Action(action=interp_action, timestamp=ts)
 
             # Append non-overlapping tail actions.
