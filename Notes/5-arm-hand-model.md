@@ -1,0 +1,295 @@
+# Panda Arm and Allegro Hand Model
+
+DexJoCo models the Panda arm and Allegro hand as one combined MuJoCo model.
+The hand is attached directly below the Panda wrist in the MJCF body tree, so
+MuJoCo treats the arm and hand as one articulated system.
+
+At runtime, they are controlled differently:
+
+- The Panda receives seven actuator torques computed by an operational-space
+  controller from a desired end-effector pose.
+- The Allegro hand receives 16 joint-position targets, one for each finger
+  joint.
+
+A single-arm policy action therefore has the following layout:
+
+```text
+[end-effector position xyz (3), quaternion wxyz (4), Allegro joints (16)]
+```
+
+The action has 23 values, but its first seven values are an end-effector pose,
+not the seven Panda joint positions.
+
+## Model files
+
+The combined Panda and Allegro MJCF files are under:
+
+```text
+dexjoco/dexjoco/sim/envs/xmls/
+```
+
+The main variants are:
+
+| File | Purpose |
+| --- | --- |
+| `panda_allegro_copy.xml` | Standalone single-arm Panda and right Allegro model. |
+| `panda_allegro_right.xml` | Namespaced right-side model for bimanual scenes. |
+| `panda_allegro_left.xml` | Mirrored and namespaced left-side model for bimanual scenes. |
+| `panda_allegro_bimanual.xml` | Small aggregator that includes the right and left models. |
+
+Compiled independently, each single-side model has 23 generalized positions
+and 23 actuators: seven for the Panda and 16 for the Allegro hand. The
+bimanual include compiles to 46 generalized positions and 46 actuators.
+
+## Single-arm composite: `panda_allegro_copy.xml`
+
+[`panda_allegro_copy.xml`](../dexjoco/dexjoco/sim/envs/xmls/panda_allegro_copy.xml)
+is the model included by all current single-arm task arenas.
+
+### Panda arm
+
+The Panda portion contains:
+
+- The pedestal and seven-link Franka Panda body hierarchy.
+- Seven hinge joints named `joint1` through `joint7`.
+- Visual and collision meshes from `franka_emika_panda/assets/`.
+- Seven torque motors named `actuator1` through `actuator7`.
+- Joint position, velocity, and torque sensors.
+- An `attachment_site` at the wrist, used as the operational-space control
+  site and flange observation frame.
+- A wrist camera named `handcam_rgb`.
+
+The Panda motor control ranges are torque limits. The first four motors use
+`[-87, 87]`, while the final three use `[-12, 12]`.
+
+### Allegro hand
+
+The Allegro palm is a child of the Panda wrist attachment:
+
+```text
+Panda link7
+  -> attachment
+    -> allegro_attachment
+      -> allegro_palm
+        -> finger bodies and joints
+```
+
+The palm's `pos` and `quat` values align the hand with the Panda wrist. Since
+the hand is nested in the Panda body tree, no weld constraint is needed.
+
+The hand has four joints per digit:
+
+```text
+Index:   ffj0, ffj1, ffj2, ffj3
+Middle:  mfj0, mfj1, mfj2, mfj3
+Ring:    rfj0, rfj1, rfj2, rfj3
+Thumb:   thj0, thj1, thj2, thj3
+```
+
+The file defines:
+
+- Visual meshes and simplified collision geoms for the palm and fingers.
+- Joint axes, damping, and limits.
+- Position actuators named `ffa0` through `ffa3`, `mfa0` through `mfa3`,
+  `rfa0` through `rfa3`, and `tha0` through `tha3`.
+- Joint-position sensors named like `allegro_right/ffj0_pos`.
+- Contact exclusions between the palm and nearby finger-base bodies to avoid
+  unwanted self-collision.
+
+The position actuator control ranges match the corresponding joint ranges.
+For example, `ffj0` and its `ffa0` actuator both use `[-0.47, 0.47]`.
+
+The file also contains `2f85` default classes that appear to be retained from
+an earlier Panda gripper model. They are not used by the active Panda-Allegro
+body tree.
+
+## Bimanual variants
+
+[`panda_allegro_right.xml`](../dexjoco/dexjoco/sim/envs/xmls/panda_allegro_right.xml)
+contains the same general arm-hand structure, but names are suffixed with
+`_right`. Examples include:
+
+```text
+joint1_right
+actuator1_right
+attachment_site_right
+ffj0_right
+ffa0_right
+franka/flange_pos_right
+```
+
+The right model is placed at a negative Y offset for the bimanual workspace.
+Its Allegro position-actuator default uses `kp=1`, compared with `kp=2` in the
+standalone single-arm composite.
+
+[`panda_allegro_left.xml`](../dexjoco/dexjoco/sim/envs/xmls/panda_allegro_left.xml)
+uses the corresponding `_left` names and a positive Y offset. It also mirrors
+parts of the hand geometry and joint axes, especially the thumb. The ordering
+of the left-hand finger joints in Python differs from the right side, so that
+ordering must be preserved when interpreting bimanual state and action arrays.
+
+[`panda_allegro_bimanual.xml`](../dexjoco/dexjoco/sim/envs/xmls/panda_allegro_bimanual.xml)
+does not define another robot. It simply includes both namespaced models:
+
+```xml
+<include file="panda_allegro_right.xml" />
+<include file="panda_allegro_left.xml" />
+```
+
+The namespacing is necessary because MuJoCo requires unique body, joint,
+actuator, sensor, mesh, material, and default-class names after all includes
+are expanded.
+
+## How task environments include the model
+
+Each task arena is a top-level MJCF file that combines:
+
+1. A Panda-Allegro model.
+2. Task objects.
+3. The room, table, cameras, lights, and optional mocap target bodies.
+4. Task-specific sensors and assets.
+
+For example,
+[`arena_arm_hand_plant.xml`](../dexjoco/dexjoco/sim/envs/xmls/arena_arm_hand_plant.xml)
+starts with:
+
+```xml
+<include file="panda_allegro_copy.xml" />
+<include file="plant.xml" />
+<include file="spray.xml" />
+```
+
+Other single-arm arenas, including the hammer, bucket, glasses, tongs, and
+mouse tasks, also include `panda_allegro_copy.xml`.
+
+Bimanual arenas include `panda_allegro_bimanual.xml` instead. For example,
+`arena_arm_hand_bimanual_assembly.xml` combines the two arm-hand models with
+the assembly peg and socket.
+
+The Python environment then selects its arena file through `_XML_PATH`. For
+example, `PandaWaterPlantGymEnv` loads `arena_arm_hand_plant.xml`.
+
+## How Python controls the combined model
+
+The task environment looks up model elements by their MJCF names. In the
+single-arm water-plant environment, it caches:
+
+- Panda joints `joint1` through `joint7`.
+- Panda actuators `actuator1` through `actuator7`.
+- The operational-space control site `attachment_site`.
+- The 16 Allegro joint, actuator, and sensor names.
+
+During reset, the environment writes `_PANDA_HOME` and `_ALLEGRO_HOME` into
+MuJoCo `qpos`. It reads the flange sensor pose to initialize the end-effector
+target.
+
+During each simulation step:
+
+1. The first seven action values provide the desired flange pose.
+2. The operational-space controller computes Panda joint torques.
+3. The torques are written to the seven Panda motor controls.
+4. The final 16 action values are written to the Allegro position actuators.
+5. MuJoCo advances the physics simulation.
+
+In simplified form:
+
+```python
+tau = opspace(..., pos=target_position, ori=target_quaternion)
+data.ctrl[panda_actuator_ids] = tau
+data.ctrl[allegro_actuator_ids] = allegro_joint_targets
+mujoco.mj_step(model, data)
+```
+
+The policy wrappers preserve this convention:
+
+- Single arm: one 23-value action.
+- Bimanual: a 46-value policy action, converted into right and left 23-value
+  actions.
+
+Teleoperation also assumes 16 hand values per side.
+
+## Introducing another simulation hand
+
+The amount of work depends on whether the new hand can preserve the current
+16-value Allegro-shaped interface.
+
+### Minimal-change compatibility path
+
+The smallest integration keeps the existing 16 hand action slots and the
+existing joint, actuator, and sensor names. The new MJCF can internally map
+those controls to a different-looking or mechanically different hand.
+
+Steps:
+
+1. Create a combined model such as `panda_newhand.xml`.
+   - Keep the Panda portion, `attachment_site`, flange sensors, and wrist
+     camera.
+   - Replace the `allegro_palm` subtree with the new hand.
+   - Attach the new palm below the Panda wrist attachment.
+   - Add visual meshes, collision geoms, inertials, joint limits, actuators,
+     sensors, and required self-collision exclusions.
+
+2. Preserve the current external hand interface where practical.
+   - Expose 16 position actuators in the existing order.
+   - Preserve names such as `ffj0`, `ffa0`, and
+     `allegro_right/ffj0_pos`, or add an MJCF/Python mapping that presents
+     equivalent names.
+   - Define a compatible home pose.
+
+3. Create a task arena variant that includes `panda_newhand.xml` instead of
+   `panda_allegro_copy.xml`.
+
+4. Point a task environment's `_XML_PATH` to the new arena and update its hand
+   home pose if needed.
+
+5. Validate reset, zero-action holding, full joint-range sweeps, contacts,
+   grasping, and offscreen rendering.
+
+Keeping the current names and 16-value ordering allows the existing policy
+wrappers, teleoperation wrappers, observation layout, datasets, and OpenPI
+configuration to remain mostly unchanged.
+
+### Different-DOF hand
+
+A hand with a different number of independently controlled joints requires
+more than an XML replacement because the current code assumes Allegro's 16
+joints in several places.
+
+In addition to the MJCF work above, update:
+
+1. **Task environment classes**
+   - Replace `_N_ALLEGRO`, `_ALLEGRO_HOME`, joint names, actuator names, and
+     sensor names.
+   - Update action parsing, reset behavior, observation construction, and any
+     task logic that depends on a particular finger.
+
+2. **Policy wrappers**
+   - Change action dimensions and right/left action slicing in
+     `dexjoco/tasks/policy_wrappers.py`.
+
+3. **Teleoperation wrappers**
+   - Change the expected hand-vector sizes and mappings in
+     `dexjoco/tasks/sim_teleop.py`.
+
+4. **OpenPI client and policy transforms**
+   - Update single-arm and dual-arm state/action sizes and action conversion.
+   - Retrain or adapt policies because existing checkpoints predict 16 Allegro
+     joint targets per hand.
+
+5. **Datasets and demonstrations**
+   - Record or convert demonstrations with the new state and action layout.
+   - Recompute normalization statistics.
+
+6. **Bimanual MJCF**
+   - Add uniquely named right and left variants, then include both through a
+     small bimanual aggregator.
+
+7. **Tests and tools**
+   - Update manual control, headless environment tests, replay tools, and any
+     scripts that assume action sizes of 23 or 46.
+
+For repeated hand integrations, the most useful preliminary refactor would be
+to centralize hand specifications: joint names, actuator names, sensor names,
+home pose, action size, and side-specific ordering. At present, these details
+are repeated across task environment files, which makes a truly different hand
+more invasive than the MJCF composition alone suggests.
