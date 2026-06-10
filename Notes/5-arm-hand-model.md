@@ -323,12 +323,40 @@ Allegro ring -> CRAFT ring and CRAFT pinky
 ```
 
 The mapped percentages are then denormalized into CRAFT's physical actuator
-ranges. CRAFT state is converted back similarly: normalize CRAFT values,
-duplicate each coupled percentage into Allegro medial and distal slots,
-average CRAFT ring/pinky percentages for the Allegro ring slots, and
-denormalize into Allegro ranges. Values outside a source range are clipped.
-The fixed range constants in `hand_models.py` are checked against both source
-XMLs by `tests/test_hand_models.py`.
+ranges, with one deliberate exception. CRAFT permits substantially wider
+non-thumb abduction/adduction than Allegro, so the mapping uses one tenth of
+the XML sideways range for index, middle, ring, and pinky:
+
+```text
+CRAFT XML sideways range:      [-1.5710, 1.5710]
+CRAFT compatibility range:     [-0.1571, 0.1571]
+```
+
+The CRAFT XML limits remain unchanged. CRAFT state is converted back
+similarly: clip non-thumb sideways values to the compatibility range,
+normalize CRAFT values, duplicate each coupled percentage into Allegro medial
+and distal slots, average CRAFT ring/pinky percentages for the Allegro ring
+slots, and denormalize into Allegro ranges. Other values outside a source
+range are also clipped. The fixed physical range constants in
+`hand_models.py` are checked against both source XMLs by
+`tests/test_hand_models.py`.
+
+### Thumb control ordering
+
+The mapping intentionally keeps Allegro `thj0` paired with CRAFT
+`thumb_mcp`, and Allegro `thj1` paired with CRAFT `thumb_2`. A visual sweep can
+make this seem reversed: `thj0` moves the thumb forward/backward, while
+`thj1` mostly rotates it.
+
+That behavior originates in the Allegro MJCF itself. `thj0` is the
+`thumb_base` hinge with local axis `[-1, 0, 0]`; across its range, the thumb
+tip translates by about `13 cm`. `thj1` is the `thumb_proximal` hinge with
+local axis `[0, 0, 1]`, approximately along the thumb chain; it changes thumb
+orientation with virtually no thumb-tip translation. CRAFT `thumb_mcp` and
+`thumb_2` preserve those respective motion roles after alignment. Swapping
+them would make the CRAFT mapping less consistent with the actual Allegro
+model, even though the joint-number interpretation might initially suggest
+the opposite.
 
 ### Allegro-aligned hybrid mount
 

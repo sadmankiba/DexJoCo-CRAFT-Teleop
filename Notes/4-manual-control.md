@@ -104,7 +104,9 @@ keeping the complete sweep below the normal 1000-step task horizon.
 CRAFT is currently available only for `water_plant`. The script still prints
 and sweeps the Allegro-compatible controls. In the CRAFT environment, ring and
 pinky move together, while the normalized average of each Allegro
-medial/distal pair becomes the physical CRAFT coupled target.
+medial/distal pair becomes the physical CRAFT coupled target. Non-thumb
+sideways controls use one tenth of CRAFT's physical XML range so their
+abduction/adduction better matches Allegro.
 
 ## Video options
 

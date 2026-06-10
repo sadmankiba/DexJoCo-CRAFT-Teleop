@@ -114,6 +114,16 @@ CRAFT_CTRL_RANGE = np.asarray(
 )
 CRAFT_CTRL_LOW = CRAFT_CTRL_RANGE[:, 0]
 CRAFT_CTRL_HIGH = CRAFT_CTRL_RANGE[:, 1]
+CRAFT_FINGER_SIDEWAYS_SCALE = 0.1
+# CRAFT permits much wider non-thumb abduction/adduction than Allegro. Keep
+# the XML limits intact, but use this narrower range at the compatibility layer.
+CRAFT_MAPPING_CTRL_RANGE = CRAFT_CTRL_RANGE.copy()
+_CRAFT_FINGER_SIDEWAYS_INDICES = np.asarray((0, 3, 6, 9))
+CRAFT_MAPPING_CTRL_RANGE[_CRAFT_FINGER_SIDEWAYS_INDICES] *= (
+    CRAFT_FINGER_SIDEWAYS_SCALE
+)
+CRAFT_MAPPING_CTRL_LOW = CRAFT_MAPPING_CTRL_RANGE[:, 0]
+CRAFT_MAPPING_CTRL_HIGH = CRAFT_MAPPING_CTRL_RANGE[:, 1]
 
 _CRAFT_REPO = Path(__file__).resolve().parents[5] / "CRAFT-hand-MJCF"
 _CRAFT_XML = _CRAFT_REPO / "craft_hand_robosuite.xml"
@@ -167,7 +177,9 @@ def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
     craft_percent = np.asarray(
         (*index, *middle, *ring, *ring, *thumb), dtype=np.float64
     )
-    return _denormalize(craft_percent, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
+    return _denormalize(
+        craft_percent, CRAFT_MAPPING_CTRL_LOW, CRAFT_MAPPING_CTRL_HIGH
+    )
 
 
 def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
@@ -179,7 +191,8 @@ def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
     def digit(values: np.ndarray) -> tuple[float, float, float, float]:
         return float(values[0]), float(values[1]), float(values[2]), float(values[2])
 
-    percent = _normalize(craft, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
+    craft = np.clip(craft, CRAFT_MAPPING_CTRL_LOW, CRAFT_MAPPING_CTRL_HIGH)
+    percent = _normalize(craft, CRAFT_MAPPING_CTRL_LOW, CRAFT_MAPPING_CTRL_HIGH)
     ring = 0.5 * (percent[6:9] + percent[9:12])
     allegro_percent = np.asarray(
         (
