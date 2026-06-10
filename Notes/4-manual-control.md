@@ -106,7 +106,10 @@ and sweeps the Allegro-compatible controls. In the CRAFT environment, ring and
 pinky move together, while the normalized average of each Allegro
 medial/distal pair becomes the physical CRAFT coupled target. Non-thumb
 sideways controls use one tenth of CRAFT's physical XML range so their
-abduction/adduction better matches Allegro.
+abduction/adduction better matches Allegro. The composed CRAFT model also
+uses Allegro-compatible first-two thumb axes, pivot spacing, angular spans,
+and home pose, so `thj0` and `thj1` sweeps exercise corresponding CRAFT thumb
+motions.
 
 ## Video options
 

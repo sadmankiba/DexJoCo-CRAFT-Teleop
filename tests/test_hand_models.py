@@ -9,7 +9,9 @@ from dexjoco.sim.envs.hand_models import (
     ALLEGRO_CTRL_HIGH,
     ALLEGRO_CTRL_LOW,
     ALLEGRO_CTRL_RANGE,
+    ALLEGRO_HOME,
     CRAFT_ACTUATOR_NAMES,
+    CRAFT_ACTUATED_JOINT_INDICES,
     CRAFT_CTRL_HIGH,
     CRAFT_CTRL_LOW,
     CRAFT_CTRL_RANGE,
@@ -17,7 +19,10 @@ from dexjoco.sim.envs.hand_models import (
     CRAFT_MAPPING_CTRL_LOW,
     CRAFT_MAPPING_CTRL_RANGE,
     allegro_to_craft,
+    compose_water_plant_craft_model,
+    craft_joint_positions,
     craft_to_allegro,
+    hand_home,
 )
 
 
@@ -26,6 +31,7 @@ ALLEGRO_XML = (
     REPO_ROOT / "dexjoco/dexjoco/sim/envs/xmls/panda_allegro_copy.xml"
 )
 CRAFT_XML = REPO_ROOT.parent / "CRAFT-hand-MJCF/craft_hand_robosuite.xml"
+ARENA_XML = REPO_ROOT / "dexjoco/dexjoco/sim/envs/xmls/arena_arm_hand_plant.xml"
 
 
 def _from_percent(low: np.ndarray, high: np.ndarray, percent: np.ndarray) -> np.ndarray:
@@ -68,13 +74,22 @@ def test_craft_to_allegro_maps_equivalent_range_percentages(source, expected):
 
 def test_craft_mapping_limits_non_thumb_sideways_ranges_to_one_tenth():
     sideways = np.asarray((0, 3, 6, 9))
-    other = np.asarray(tuple(index for index in range(15) if index not in sideways))
+    unchanged = np.asarray(
+        tuple(index for index in range(15) if index not in (*sideways, 12, 13))
+    )
 
     np.testing.assert_allclose(
         CRAFT_MAPPING_CTRL_RANGE[sideways], CRAFT_CTRL_RANGE[sideways] * 0.1
     )
     np.testing.assert_allclose(
-        CRAFT_MAPPING_CTRL_RANGE[other], CRAFT_CTRL_RANGE[other]
+        CRAFT_MAPPING_CTRL_RANGE[unchanged], CRAFT_CTRL_RANGE[unchanged]
+    )
+
+
+def test_craft_mapping_matches_first_two_allegro_thumb_angular_spans():
+    np.testing.assert_allclose(
+        np.diff(CRAFT_MAPPING_CTRL_RANGE[12:14], axis=1),
+        np.diff(ALLEGRO_CTRL_RANGE[12:14], axis=1),
     )
 
 
@@ -113,6 +128,55 @@ def test_thumb_controls_keep_base_and_proximal_order():
     )
 
     np.testing.assert_allclose(craft_percent[12:14], allegro_percent[12:14])
+
+
+def test_craft_home_uses_allegro_compatible_thumb_home():
+    craft_home = hand_home("craft")
+    craft_actuated_home = craft_home[CRAFT_ACTUATED_JOINT_INDICES]
+    policy_home = craft_to_allegro(craft_actuated_home)
+
+    np.testing.assert_allclose(policy_home[12:14], ALLEGRO_HOME[12:14], atol=1e-12)
+    for digit in range(5):
+        joint_start = 4 * digit
+        assert craft_home[joint_start + 3] == craft_home[joint_start + 2]
+
+
+def test_craft_joint_positions_rejects_wrong_shape():
+    with pytest.raises(ValueError):
+        craft_joint_positions(np.zeros(16))
+
+
+def test_composed_craft_thumb_matches_allegro_axes_and_pivot_spacing():
+    allegro_model = mujoco.MjModel.from_xml_path(str(ARENA_XML))
+    craft_model = compose_water_plant_craft_model(ARENA_XML)
+    allegro_data = mujoco.MjData(allegro_model)
+    craft_data = mujoco.MjData(craft_model)
+    allegro_ids = [allegro_model.joint(name).id for name in ("thj0", "thj1")]
+    craft_ids = [
+        craft_model.joint(name).id
+        for name in ("craft_thumb_mcp", "craft_thumb_2")
+    ]
+    for percent in (0.0, 0.5, 1.0):
+        for index, name in enumerate(("thj0", "thj1")):
+            joint = allegro_model.joint(name)
+            low, high = ALLEGRO_CTRL_RANGE[12 + index]
+            allegro_data.qpos[joint.qposadr[0]] = low + percent * (high - low)
+        for index, name in enumerate(("craft_thumb_mcp", "craft_thumb_2")):
+            joint = craft_model.joint(name)
+            low, high = CRAFT_MAPPING_CTRL_RANGE[12 + index]
+            craft_data.qpos[joint.qposadr[0]] = low + percent * (high - low)
+
+        mujoco.mj_forward(allegro_model, allegro_data)
+        mujoco.mj_forward(craft_model, craft_data)
+        np.testing.assert_allclose(
+            craft_data.xaxis[craft_ids], allegro_data.xaxis[allegro_ids], atol=1e-7
+        )
+        np.testing.assert_allclose(
+            craft_data.xanchor[craft_ids[1]] - craft_data.xanchor[craft_ids[0]],
+            allegro_data.xanchor[allegro_ids[1]]
+            - allegro_data.xanchor[allegro_ids[0]],
+            atol=1e-7,
+        )
 
 
 def test_conversions_clip_values_outside_source_ranges():

@@ -343,20 +343,42 @@ range are also clipped. The fixed physical range constants in
 
 ### Thumb control ordering
 
-The mapping intentionally keeps Allegro `thj0` paired with CRAFT
-`thumb_mcp`, and Allegro `thj1` paired with CRAFT `thumb_2`. A visual sweep can
-make this seem reversed: `thj0` moves the thumb forward/backward, while
-`thj1` mostly rotates it.
+The original CRAFT thumb axes do not correspond cleanly to Allegro:
+`thumb_mcp` is nearly parallel to Allegro `thj1`, while neither original
+CRAFT joint accurately reproduces Allegro `thj0`. Merely swapping the two
+controls therefore improves one axis but does not make the thumb chains
+kinematically equivalent.
 
-That behavior originates in the Allegro MJCF itself. `thj0` is the
-`thumb_base` hinge with local axis `[-1, 0, 0]`; across its range, the thumb
-tip translates by about `13 cm`. `thj1` is the `thumb_proximal` hinge with
-local axis `[0, 0, 1]`, approximately along the thumb chain; it changes thumb
-orientation with virtually no thumb-tip translation. CRAFT `thumb_mcp` and
-`thumb_2` preserve those respective motion roles after alignment. Swapping
-them would make the CRAFT mapping less consistent with the actual Allegro
-model, even though the joint-number interpretation might initially suggest
-the opposite.
+DexJoCo instead keeps the intuitive ordering:
+
+```text
+Allegro thj0 -> CRAFT thumb_mcp
+Allegro thj1 -> CRAFT thumb_2
+```
+
+and modifies the composed CRAFT model through reusable helpers in
+`hand_models.py`:
+
+- `configure_allegro_compatible_craft_thumb()` updates the first two CRAFT
+  thumb hinge axes and the second hinge pivot.
+- `align_craft_spec_to_allegro()` applies the complete mount, digit, and thumb
+  alignment to any standalone CRAFT `MjSpec`; it is not tied to
+  `water_plant`.
+- The first two CRAFT thumb compatibility ranges use the same angular spans
+  as Allegro `thj0` and `thj1`.
+- The CRAFT home pose is derived from `ALLEGRO_HOME` rather than resetting all
+  CRAFT joints to zero.
+
+At corresponding normalized controls, the first two CRAFT thumb axes and
+their pivot-to-pivot vector match Allegro throughout the first-joint range.
+Tests also verify the mapping order and angular spans. The original
+`craft_hand_robosuite.xml` remains unchanged.
+
+This does not make every CRAFT thumb mesh point follow the Allegro thumb
+exactly. The hands have different link shapes, link lengths, distal joints,
+and fingertip locations. The override matches the policy-relevant first-two
+joint-chain kinematics while retaining CRAFT geometry and a physically local
+first thumb pivot.
 
 ### Allegro-aligned hybrid mount
 

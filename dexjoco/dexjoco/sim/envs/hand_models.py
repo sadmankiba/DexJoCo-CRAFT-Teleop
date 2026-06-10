@@ -108,6 +108,9 @@ CRAFT_JOINT_NAMES = tuple(
         "thumb_4",
     )
 )
+CRAFT_ACTUATED_JOINT_INDICES = np.asarray(
+    (0, 1, 2, 4, 5, 6, 8, 9, 10, 12, 13, 14, 16, 17, 18)
+)
 CRAFT_CTRL_RANGE = np.asarray(
     ((-1.571, 1.571), (-0.392, 2.0), (0.0, 1.920)) * 5,
     dtype=np.float64,
@@ -121,6 +124,14 @@ CRAFT_MAPPING_CTRL_RANGE = CRAFT_CTRL_RANGE.copy()
 _CRAFT_FINGER_SIDEWAYS_INDICES = np.asarray((0, 3, 6, 9))
 CRAFT_MAPPING_CTRL_RANGE[_CRAFT_FINGER_SIDEWAYS_INDICES] *= (
     CRAFT_FINGER_SIDEWAYS_SCALE
+)
+# Match the angular spans of Allegro's first two thumb joints while centering
+# them in the corresponding CRAFT joint ranges.
+_ALLEGRO_THUMB_SPANS = np.diff(ALLEGRO_CTRL_RANGE[12:14], axis=1).ravel()
+CRAFT_MAPPING_CTRL_RANGE[12] = 0.5 * _ALLEGRO_THUMB_SPANS[0] * np.asarray((-1, 1))
+CRAFT_MAPPING_CTRL_RANGE[13] = (
+    CRAFT_CTRL_RANGE[13].mean()
+    + 0.5 * _ALLEGRO_THUMB_SPANS[1] * np.asarray((-1, 1))
 )
 CRAFT_MAPPING_CTRL_LOW = CRAFT_MAPPING_CTRL_RANGE[:, 0]
 CRAFT_MAPPING_CTRL_HIGH = CRAFT_MAPPING_CTRL_RANGE[:, 1]
@@ -144,6 +155,18 @@ CRAFT_DIGIT_OFFSETS = {
 }
 CRAFT_DIGIT_QUATS = {
     "thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494),
+}
+# Fitted in the standard Allegro-aligned CRAFT body frames. These make the
+# first two CRAFT thumb axes and their pivot-to-pivot vector match Allegro at
+# the corresponding normalized midpoint pose.
+CRAFT_ALLEGRO_THUMB_JOINTS = {
+    "thumb_mcp": {
+        "axis": (-0.69052477, -0.50675370, 0.51611649),
+    },
+    "thumb_2": {
+        "axis": (-0.31841560, -0.42771621, -0.84597302),
+        "pos": (-0.02210169, -0.12649075, -0.04814923),
+    },
 }
 CRAFT_MOVING_BODY_NAMES = tuple(
     f"{digit}{link}"
@@ -206,6 +229,44 @@ def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
     return _denormalize(allegro_percent, ALLEGRO_CTRL_LOW, ALLEGRO_CTRL_HIGH)
 
 
+def craft_joint_positions(craft_targets: np.ndarray) -> np.ndarray:
+    """Expand 15 CRAFT actuator targets to the 20 coupled joint positions."""
+    craft_targets = np.asarray(craft_targets, dtype=np.float64)
+    if craft_targets.shape != (15,):
+        raise ValueError(f"Expected 15 CRAFT targets, got shape {craft_targets.shape}.")
+
+    positions = np.empty(20, dtype=np.float64)
+    for digit in range(5):
+        actuator_start = 3 * digit
+        joint_start = 4 * digit
+        positions[joint_start : joint_start + 3] = craft_targets[
+            actuator_start : actuator_start + 3
+        ]
+        positions[joint_start + 3] = craft_targets[actuator_start + 2]
+    return positions
+
+
+def configure_allegro_compatible_craft_thumb(craft: mujoco.MjSpec) -> None:
+    """Apply reusable Allegro-compatible kinematics to a CRAFT thumb spec."""
+    for joint_name, properties in CRAFT_ALLEGRO_THUMB_JOINTS.items():
+        joint = craft.joint(joint_name)
+        joint.axis = properties["axis"]
+        if "pos" in properties:
+            joint.pos = properties["pos"]
+
+
+def align_craft_spec_to_allegro(craft: mujoco.MjSpec) -> None:
+    """Align a standalone CRAFT spec with DexJoCo's Allegro attachment frame."""
+    craft_base = craft.body("base")
+    craft_base.pos = CRAFT_MOUNT_POS
+    craft_base.quat = CRAFT_MOUNT_QUAT
+    for body_name, offset in CRAFT_DIGIT_OFFSETS.items():
+        craft.body(body_name).pos = offset
+    for body_name, quat in CRAFT_DIGIT_QUATS.items():
+        craft.body(body_name).quat = quat
+    configure_allegro_compatible_craft_thumb(craft)
+
+
 def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
     """Compose an Allegro-palm / CRAFT-finger hybrid at the Panda wrist."""
     if not _CRAFT_XML.is_file():
@@ -226,16 +287,10 @@ def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
         scene.delete(scene.body(name))
 
     craft = mujoco.MjSpec.from_file(str(_CRAFT_XML))
-    craft_base = craft.body("base")
-    craft_base.pos = CRAFT_MOUNT_POS
-    craft_base.quat = CRAFT_MOUNT_QUAT
+    align_craft_spec_to_allegro(craft)
     for geom in list(craft.body("palm").geoms):
         craft.delete(geom)
     craft.delete(craft.body("eef"))
-    for body_name, offset in CRAFT_DIGIT_OFFSETS.items():
-        craft.body(body_name).pos = offset
-    for body_name, quat in CRAFT_DIGIT_QUATS.items():
-        craft.body(body_name).quat = quat
     scene.attach(craft, site="attachment_site", prefix=CRAFT_PREFIX)
     for body_name in CRAFT_MOVING_BODY_NAMES:
         exclude = scene.add_exclude()
@@ -253,7 +308,9 @@ def hand_joint_names(hand: HandType) -> tuple[str, ...]:
 
 
 def hand_home(hand: HandType) -> np.ndarray:
-    return ALLEGRO_HOME.copy() if hand == "allegro" else np.zeros(20, dtype=np.float64)
+    if hand == "allegro":
+        return ALLEGRO_HOME.copy()
+    return craft_joint_positions(allegro_to_craft(ALLEGRO_HOME))
 
 
 def hand_targets(hand: HandType, allegro_targets: np.ndarray) -> np.ndarray:
