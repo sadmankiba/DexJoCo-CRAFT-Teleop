@@ -2,8 +2,9 @@
 
 [`scripts/manual_action.py`](../scripts/manual_action.py) runs manually
 generated actions through the same single-arm policy action interface used by
-DexJoCo evaluation. It supports random actions and sequential control sweeps,
-and records the selected simulation camera to an MP4 video.
+DexJoCo evaluation. It supports random actions, sequential control sweeps, and
+scripted hand poses, and records the selected simulation camera to an MP4
+video.
 
 ## Control interface
 
@@ -111,6 +112,34 @@ uses Allegro-compatible first-two thumb axes, pivot spacing, angular spans,
 and home pose, so `thj0` and `thj1` sweeps exercise corresponding CRAFT thumb
 motions.
 
+## Scripted hand poses
+
+The `curl`, `spread`, `beautiful`, and `victory` modes gradually move the hand
+from its reset state to a named pose, then hold it. The Panda target pose stays
+fixed. Pose targets are defined as percentages of Allegro's 16 control ranges,
+so the same command works with either physical hand:
+
+```bash
+MUJOCO_GL=egl python scripts/manual_action.py \
+  --env hammer_nail \
+  --hand craft \
+  --mode victory \
+  --pose-transition-steps 60 \
+  --pose-hold-steps 210
+```
+
+`beautiful` is a pinch-like pose inspired by the CRAFT pose demo. `curl`
+fully flexes every digit, `spread` abducts the open fingers, and `victory`
+keeps index and middle open while curling ring and thumb.
+
+The CRAFT compatibility mapping duplicates Allegro's ring controls to both
+CRAFT ring and pinky. Consequently, CRAFT ring and pinky cannot spread
+independently in `spread`, and both curl together in `victory`. The CRAFT thumb
+uses the Allegro-aligned thumb axes and normalized control mapping described in
+the arm-hand model note. Its link lengths and contact geometry still differ
+from Allegro, so the `beautiful` pinch is a close motion match rather than an
+identical fingertip contact pose.
+
 ## Video options
 
 The default camera is `front`. If the requested camera does not exist, the
@@ -139,9 +168,11 @@ dynamics randomization.
 ```text
 --env                  Single-arm task to run
 --hand                 allegro or craft
---mode                 random or sweep
+--mode                 random, sweep, beautiful, curl, spread, or victory
 --steps                Number of random actions
 --steps-per-segment    Interpolation steps per sweep segment
+--pose-transition-steps  Interpolation steps before a scripted pose
+--pose-hold-steps        Steps to hold a scripted pose
 --position-range       Arm target translation offset in meters
 --rotation-range       Arm target rotation offset in radians
 --camera               Camera observation to record
