@@ -15,7 +15,9 @@ Single-arm DexJoCo tasks accept a 23-dimensional action:
 
 With `--hand allegro`, the final values directly target the 16 Allegro joints.
 With `--hand craft`, `water_plant` maps them to CRAFT's 15 actuators while
-preserving the same policy-facing action shape.
+preserving the same policy-facing action shape. In both cases, manual actions
+use Allegro control ranges. The CRAFT environment normalizes those values
+within the Allegro ranges and denormalizes them into CRAFT actuator ranges.
 
 The Panda arm is different: the task API does not expose seven Panda joint
 position targets. It accepts an end-effector target pose, then the task's
@@ -41,7 +43,8 @@ Random mode generates a new action at every simulation step:
 - Target position is sampled around the reset end-effector position.
 - Target orientation is sampled as a rotation offset from the reset
   orientation.
-- Every Allegro joint target is sampled from its MuJoCo joint range.
+- Every Allegro joint target is sampled from the Allegro control range
+  constants shared with the hand conversion code.
 
 Example:
 
@@ -80,7 +83,8 @@ initial -> minimum -> maximum -> initial
 
 Before each sweep, the script prints the control name, range, and initial
 value. Arm translation and rotation limits come from `--position-range` and
-`--rotation-range`. Allegro limits come from the MuJoCo joint definitions.
+`--rotation-range`. Allegro limits come from the fixed control range constants
+in `hand_models.py`, which tests verify against the source MuJoCo XML.
 
 Example:
 
@@ -97,10 +101,10 @@ MUJOCO_GL=egl python scripts/manual_action.py \
 three parts of a sweep. The default value of 10 produces smooth movement while
 keeping the complete sweep below the normal 1000-step task horizon.
 
-CRAFT is currently available only for `water_plant`. Its printed controls
-make the compatibility mapping visible: ring and pinky move together, and
-each coupled medial/distal actuator is represented by two policy inputs whose
-average becomes the physical CRAFT target.
+CRAFT is currently available only for `water_plant`. The script still prints
+and sweeps the Allegro-compatible controls. In the CRAFT environment, ring and
+pinky move together, while the normalized average of each Allegro
+medial/distal pair becomes the physical CRAFT coupled target.
 
 ## Video options
 

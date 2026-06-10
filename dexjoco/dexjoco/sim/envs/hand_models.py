@@ -48,6 +48,19 @@ ALLEGRO_HOME = np.asarray(
     (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0.263, 0, 0, 0),
     dtype=np.float64,
 )
+ALLEGRO_CTRL_RANGE = np.asarray(
+    (
+        *((-0.47, 0.47), (-0.196, 1.61), (-0.174, 1.709), (-0.227, 1.618))
+        * 3,
+        (0.263, 1.396),
+        (-0.105, 1.163),
+        (-0.189, 1.644),
+        (-0.162, 1.719),
+    ),
+    dtype=np.float64,
+)
+ALLEGRO_CTRL_LOW = ALLEGRO_CTRL_RANGE[:, 0]
+ALLEGRO_CTRL_HIGH = ALLEGRO_CTRL_RANGE[:, 1]
 
 CRAFT_PREFIX = "craft_"
 CRAFT_ACTUATOR_NAMES = tuple(
@@ -95,6 +108,12 @@ CRAFT_JOINT_NAMES = tuple(
         "thumb_4",
     )
 )
+CRAFT_CTRL_RANGE = np.asarray(
+    ((-1.571, 1.571), (-0.392, 2.0), (0.0, 1.920)) * 5,
+    dtype=np.float64,
+)
+CRAFT_CTRL_LOW = CRAFT_CTRL_RANGE[:, 0]
+CRAFT_CTRL_HIGH = CRAFT_CTRL_RANGE[:, 1]
 
 _CRAFT_REPO = Path(__file__).resolve().parents[5] / "CRAFT-hand-MJCF"
 _CRAFT_XML = _CRAFT_REPO / "craft_hand_robosuite.xml"
@@ -123,8 +142,16 @@ CRAFT_MOVING_BODY_NAMES = tuple(
 ) + ("thumbmcp", "thumb2", "thumb3", "thumb4")
 
 
+def _normalize(values: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    return np.clip((values - low) / (high - low), 0.0, 1.0)
+
+
+def _denormalize(percent: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
+    return low + np.clip(percent, 0.0, 1.0) * (high - low)
+
+
 def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
-    """Map 16 Allegro joint targets to CRAFT's 15 actuator targets."""
+    """Map Allegro targets to equivalent percentages of CRAFT actuator ranges."""
     allegro = np.asarray(allegro, dtype=np.float64)
     if allegro.shape != (16,):
         raise ValueError(f"Expected 16 Allegro targets, got shape {allegro.shape}.")
@@ -132,17 +159,19 @@ def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
     def digit(values: np.ndarray) -> tuple[float, float, float]:
         return float(values[0]), float(values[1]), float(np.mean(values[2:4]))
 
-    index = digit(allegro[0:4])
-    middle = digit(allegro[4:8])
-    ring = digit(allegro[8:12])
-    thumb_values = allegro[12:16].copy()
-    thumb_values[0] -= ALLEGRO_HOME[12]
-    thumb = digit(thumb_values)
-    return np.asarray((*index, *middle, *ring, *ring, *thumb), dtype=np.float64)
+    percent = _normalize(allegro, ALLEGRO_CTRL_LOW, ALLEGRO_CTRL_HIGH)
+    index = digit(percent[0:4])
+    middle = digit(percent[4:8])
+    ring = digit(percent[8:12])
+    thumb = digit(percent[12:16])
+    craft_percent = np.asarray(
+        (*index, *middle, *ring, *ring, *thumb), dtype=np.float64
+    )
+    return _denormalize(craft_percent, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
 
 
 def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
-    """Expose CRAFT state through DexJoCo's existing 16-value hand interface."""
+    """Expose CRAFT state as equivalent percentages of Allegro control ranges."""
     craft = np.asarray(craft, dtype=np.float64)
     if craft.shape != (15,):
         raise ValueError(f"Expected 15 CRAFT targets, got shape {craft.shape}.")
@@ -150,18 +179,18 @@ def craft_to_allegro(craft: np.ndarray) -> np.ndarray:
     def digit(values: np.ndarray) -> tuple[float, float, float, float]:
         return float(values[0]), float(values[1]), float(values[2]), float(values[2])
 
-    ring = 0.5 * (craft[6:9] + craft[9:12])
-    allegro = np.asarray(
+    percent = _normalize(craft, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
+    ring = 0.5 * (percent[6:9] + percent[9:12])
+    allegro_percent = np.asarray(
         (
-            *digit(craft[0:3]),
-            *digit(craft[3:6]),
+            *digit(percent[0:3]),
+            *digit(percent[3:6]),
             *digit(ring),
-            *digit(craft[12:15]),
+            *digit(percent[12:15]),
         ),
         dtype=np.float64,
     )
-    allegro[12] += ALLEGRO_HOME[12]
-    return allegro
+    return _denormalize(allegro_percent, ALLEGRO_CTRL_LOW, ALLEGRO_CTRL_HIGH)
 
 
 def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:

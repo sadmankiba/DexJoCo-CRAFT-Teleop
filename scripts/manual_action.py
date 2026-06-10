@@ -11,6 +11,11 @@ import imageio
 import numpy as np
 from scipy.spatial.transform import Rotation
 
+from dexjoco.sim.envs.hand_models import (
+    ALLEGRO_CTRL_HIGH,
+    ALLEGRO_CTRL_LOW,
+    ALLEGRO_JOINT_NAMES,
+)
 from dexjoco.tasks.mappings import CONFIG_MAPPING
 from dexjoco.tasks.sim_teleop import BimanualTeleopConfig
 
@@ -100,20 +105,13 @@ def _action_with_rotation_delta(
     return action
 
 
-def _hand_control_spec(env) -> tuple[list[str], np.ndarray, np.ndarray]:
-    """Return hand-interface names and physical control limits."""
-    raw_env = env.unwrapped
-    if hasattr(raw_env, "manual_hand_control_spec"):
-        return raw_env.manual_hand_control_spec()
-
-    names = []
-    ranges = []
-    for actuator_id in raw_env._allegro_ctrl_ids:
-        joint_id = int(raw_env.model.actuator_trnid[actuator_id, 0])
-        names.append(raw_env.model.joint(joint_id).name)
-        ranges.append(raw_env.model.jnt_range[joint_id].copy())
-    ranges_array = np.asarray(ranges, dtype=np.float64)
-    return names, ranges_array[:, 0], ranges_array[:, 1]
+def _hand_control_spec() -> tuple[list[str], np.ndarray, np.ndarray]:
+    """Return the Allegro-compatible policy hand interface and control limits."""
+    return (
+        list(ALLEGRO_JOINT_NAMES),
+        ALLEGRO_CTRL_LOW.copy(),
+        ALLEGRO_CTRL_HIGH.copy(),
+    )
 
 
 def random_actions(
@@ -237,7 +235,7 @@ def main() -> None:
         obs, _ = env.reset(seed=args.seed)
         camera = _choose_camera(obs, args.camera)
         initial_action = np.asarray(obs["state"][:23], dtype=np.float64).copy()
-        hand_names, hand_low, hand_high = _hand_control_spec(env)
+        hand_names, hand_low, hand_high = _hand_control_spec()
 
         print(f"Environment: {args.env}")
         print(f"Hand: {args.hand}")

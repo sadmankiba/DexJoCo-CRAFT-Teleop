@@ -14,7 +14,6 @@ from ..controllers import opspace
 from ..mujoco_gym_env import MujocoGymEnv
 from ..rendering import MujocoRenderer
 from .hand_models import (
-    ALLEGRO_HOME,
     ALLEGRO_JOINT_NAMES,
     HandType,
     allegro_compatible_state,
@@ -584,52 +583,6 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
         }
 
         return obs
-
-    def manual_hand_control_spec(self) -> tuple[list[str], np.ndarray, np.ndarray]:
-        """Return names and physical ranges for the 16-value policy hand interface."""
-        ranges = self._model.actuator_ctrlrange[self._hand_ctrl_ids].copy()
-        names = list(self._hand_actuator_names)
-        if self.hand == "craft":
-            names = [
-                "craft_index_sideways",
-                "craft_index_forward",
-                "craft_index_coupled_medial",
-                "craft_index_coupled_distal",
-                "craft_middle_sideways",
-                "craft_middle_forward",
-                "craft_middle_coupled_medial",
-                "craft_middle_coupled_distal",
-                "craft_ring+pinky_sideways",
-                "craft_ring+pinky_forward",
-                "craft_ring+pinky_coupled_medial",
-                "craft_ring+pinky_coupled_distal",
-                "craft_thumb_sideways",
-                "craft_thumb_forward",
-                "craft_thumb_coupled_medial",
-                "craft_thumb_coupled_distal",
-            ]
-            ranges = np.asarray(
-                (
-                    ranges[0],
-                    ranges[1],
-                    ranges[2],
-                    ranges[2],
-                    ranges[3],
-                    ranges[4],
-                    ranges[5],
-                    ranges[5],
-                    ranges[6],
-                    ranges[7],
-                    ranges[8],
-                    ranges[8],
-                    ranges[12],
-                    ranges[13],
-                    ranges[14],
-                    ranges[14],
-                )
-            )
-            ranges[12] += ALLEGRO_HOME[12]
-        return names, ranges[:, 0], ranges[:, 1]
 
     def close(self):
         viewer = getattr(self, "_mj_viewer", None)

@@ -311,20 +311,24 @@ The single-arm `water_plant` environment supports `hand="allegro"` and
   hand observation, so existing wrappers and policy-facing code do not need a
   different action shape.
 
-The 16 Allegro-compatible values map to CRAFT's 15 actuators as follows:
+The policy-facing values always use Allegro control ranges. Before mapping,
+each Allegro target is normalized to a percentage of its own control range.
+Those percentages map to CRAFT's 15 actuators as follows:
 
 ```text
-Allegro digit [sideways, forward, medial, distal]
-    -> CRAFT digit [sideways, forward, average(medial, distal)]
+normalized Allegro digit [sideways, forward, medial, distal]
+    -> normalized CRAFT digit [sideways, forward, average(medial, distal)]
 
 Allegro ring -> CRAFT ring and CRAFT pinky
 ```
 
-CRAFT state is converted back to the 16-value observation by duplicating each
-coupled value into medial and distal slots and averaging CRAFT ring/pinky for
-the Allegro ring slots. The mapping also accounts for the neutral thumb-base
-offset: Allegro's `0.263 rad` home value maps to CRAFT's aligned physical
-thumb-base value of `0`.
+The mapped percentages are then denormalized into CRAFT's physical actuator
+ranges. CRAFT state is converted back similarly: normalize CRAFT values,
+duplicate each coupled percentage into Allegro medial and distal slots,
+average CRAFT ring/pinky percentages for the Allegro ring slots, and
+denormalize into Allegro ranges. Values outside a source range are clipped.
+The fixed range constants in `hand_models.py` are checked against both source
+XMLs by `tests/test_hand_models.py`.
 
 ### Allegro-aligned hybrid mount
 
