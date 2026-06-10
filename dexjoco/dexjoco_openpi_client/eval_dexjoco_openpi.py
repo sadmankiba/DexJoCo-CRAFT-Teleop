@@ -247,13 +247,11 @@ def main(
         cfg = yaml.safe_load(f)
 
     env_name = cfg["env_name"]
-    if hand == "craft" and env_name != "water_plant":
-        raise ValueError(
-            f"CRAFT evaluation is supported only for water_plant, not {env_name!r}."
-        )
     camera_mapping = cfg["camera_mapping"]
     robot_type = cfg["robot_type"]
     dual_arm = robot_type == "dual_arm"
+    if hand == "craft" and dual_arm:
+        raise ValueError("CRAFT evaluation is supported only for single-arm tasks.")
     prompt = cfg["prompt"]
     action_horizon = 30  # the policy trained on
 

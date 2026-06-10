@@ -45,11 +45,12 @@ MUJOCO_GL=egl dexjoco-openpi-eval \
   --hand craft
 ```
 
-CRAFT evaluation is currently accepted only for `water_plant`. The policy
-still receives Allegro-compatible observations and predicts the same
-Allegro-space actions. `DexJoCoOpenPIEnv` selects the physical hand during
-environment construction, and the water-plant environment maps policy actions
-to CRAFT controls in `step()`.
+CRAFT evaluation is accepted for all single-arm tasks. The policy still
+receives Allegro-compatible observations and predicts the same Allegro-space
+actions. `DexJoCoOpenPIEnv` selects the physical hand during environment
+construction, and each task maps policy actions to CRAFT controls in `step()`.
+For the multi-task checkpoint, combine `--hand craft` with
+`--pad-state-dim46` as shown in the multi-task section below.
 
 [`scripts/evaluate_pi05.bash`](../scripts/evaluate_pi05.bash) contains command
 templates for all tasks and randomization variants.
@@ -241,8 +242,7 @@ policy.
 - `--port` / `--host`: OpenPI websocket server address.
 - `--render-mode rgb_array`: Headless rendering and video recording.
 - `--render-mode human`: Interactive window rendering.
-- `--hand allegro|craft`: Select the physical hand. CRAFT currently requires
-  the `water_plant` task.
+- `--hand allegro|craft`: Select the physical hand for a single-arm task.
 - `--rand-full`: Enable full visual randomization.
 - `--randomize-dynamics`: Enable dynamics randomization.
 - `--replan-ratio`: Request another action chunk when the remaining buffer

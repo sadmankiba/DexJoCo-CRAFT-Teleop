@@ -18,8 +18,9 @@ from dexjoco.sim.envs.hand_models import (
     CRAFT_MAPPING_CTRL_HIGH,
     CRAFT_MAPPING_CTRL_LOW,
     CRAFT_MAPPING_CTRL_RANGE,
+    SingleArmHand,
     allegro_to_craft,
-    compose_water_plant_craft_model,
+    compose_craft_hand_model,
     craft_joint_positions,
     craft_to_allegro,
     hand_home,
@@ -148,7 +149,7 @@ def test_craft_joint_positions_rejects_wrong_shape():
 
 def test_composed_craft_thumb_matches_allegro_axes_and_pivot_spacing():
     allegro_model = mujoco.MjModel.from_xml_path(str(ARENA_XML))
-    craft_model = compose_water_plant_craft_model(ARENA_XML)
+    craft_model = compose_craft_hand_model(ARENA_XML)
     allegro_data = mujoco.MjData(allegro_model)
     craft_data = mujoco.MjData(craft_model)
     allegro_ids = [allegro_model.joint(name).id for name in ("thj0", "thj1")]
@@ -223,3 +224,16 @@ def test_hardcoded_control_ranges_match_source_xml(xml_path, names, expected):
     model = mujoco.MjModel.from_xml_path(str(xml_path))
     actuator_ids = [model.actuator(name).id for name in names]
     np.testing.assert_allclose(model.actuator_ctrlrange[actuator_ids], expected)
+
+
+def test_single_arm_hand_exposes_craft_through_allegro_policy_interface():
+    model = compose_craft_hand_model(ARENA_XML)
+    data = mujoco.MjData(model)
+    hand = SingleArmHand(model, "craft")
+
+    hand.reset(data)
+    expected_state = craft_to_allegro(allegro_to_craft(ALLEGRO_HOME))
+    np.testing.assert_allclose(hand.policy_state(data), expected_state, atol=1e-6)
+
+    hand.apply(data, ALLEGRO_CTRL_HIGH)
+    np.testing.assert_allclose(data.ctrl[hand.ctrl_ids], CRAFT_MAPPING_CTRL_HIGH)

@@ -267,8 +267,8 @@ def align_craft_spec_to_allegro(craft: mujoco.MjSpec) -> None:
     configure_allegro_compatible_craft_thumb(craft)
 
 
-def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
-    """Compose an Allegro-palm / CRAFT-finger hybrid at the Panda wrist."""
+def compose_craft_hand_model(arena_xml: Path) -> mujoco.MjModel:
+    """Compose an Allegro-palm / CRAFT-finger hybrid into a single-arm arena."""
     if not _CRAFT_XML.is_file():
         raise FileNotFoundError(
             f"CRAFT model not found at {_CRAFT_XML}. Keep CRAFT-hand-MJCF next to dexjoco."
@@ -299,6 +299,13 @@ def compose_water_plant_craft_model(arena_xml: Path) -> mujoco.MjModel:
     return scene.compile()
 
 
+def model_for_hand(arena_xml: Path, hand: HandType) -> mujoco.MjModel | None:
+    """Return a composed model when the selected hand differs from the arena XML."""
+    if hand not in ("allegro", "craft"):
+        raise ValueError(f"Unsupported hand {hand!r}; expected 'allegro' or 'craft'.")
+    return compose_craft_hand_model(arena_xml) if hand == "craft" else None
+
+
 def hand_actuator_names(hand: HandType) -> tuple[str, ...]:
     return ALLEGRO_ACTUATOR_NAMES if hand == "allegro" else CRAFT_ACTUATOR_NAMES
 
@@ -319,3 +326,59 @@ def hand_targets(hand: HandType, allegro_targets: np.ndarray) -> np.ndarray:
 
 def allegro_compatible_state(hand: HandType, hand_state: np.ndarray) -> np.ndarray:
     return hand_state if hand == "allegro" else craft_to_allegro(hand_state)
+
+
+class SingleArmHand:
+    """Adapt a physical single-arm hand to DexJoCo's 16-value Allegro interface."""
+
+    def __init__(self, model: mujoco.MjModel, hand: HandType):
+        if hand not in ("allegro", "craft"):
+            raise ValueError(f"Unsupported hand {hand!r}; expected 'allegro' or 'craft'.")
+        self.hand = hand
+        self.joint_names = hand_joint_names(hand)
+        self.actuator_names = hand_actuator_names(hand)
+        self.qpos_ids = np.asarray(
+            [int(model.joint(name).qposadr[0]) for name in self.joint_names], dtype=int
+        )
+        self.ctrl_ids = np.asarray(
+            [int(model.actuator(name).id) for name in self.actuator_names], dtype=int
+        )
+        self.controlled_qpos_ids = np.asarray(
+            [
+                int(model.joint(model.actuator(name).trnid[0]).qposadr[0])
+                for name in self.actuator_names
+            ],
+            dtype=int,
+        )
+        self.ctrl_range = model.actuator_ctrlrange[self.ctrl_ids].copy()
+
+    def physical_targets(self, policy_targets: np.ndarray) -> np.ndarray:
+        """Map and clip 16 Allegro-compatible targets for the physical hand."""
+        policy_targets = np.asarray(policy_targets, dtype=np.float64)
+        if policy_targets.shape != (len(ALLEGRO_JOINT_NAMES),):
+            raise ValueError(
+                f"Expected {len(ALLEGRO_JOINT_NAMES)} policy hand targets, "
+                f"got shape {policy_targets.shape}."
+            )
+        targets = hand_targets(self.hand, policy_targets)
+        return np.clip(targets, self.ctrl_range[:, 0], self.ctrl_range[:, 1])
+
+    def apply(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
+        """Write Allegro-compatible policy targets to the physical actuators."""
+        data.ctrl[self.ctrl_ids] = self.physical_targets(policy_targets)
+
+    def set_pose(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
+        """Set matching physical joint positions and actuator targets immediately."""
+        targets = self.physical_targets(policy_targets)
+        positions = targets if self.hand == "allegro" else craft_joint_positions(targets)
+        data.qpos[self.qpos_ids] = positions
+        data.ctrl[self.ctrl_ids] = targets
+
+    def reset(self, data: mujoco.MjData) -> None:
+        """Reset the physical hand to the Allegro-compatible home pose."""
+        self.set_pose(data, ALLEGRO_HOME)
+
+    def policy_state(self, data: mujoco.MjData) -> np.ndarray:
+        """Read physical hand state through the 16-value Allegro interface."""
+        state = data.qpos[self.controlled_qpos_ids]
+        return allegro_compatible_state(self.hand, state).astype(np.float32)

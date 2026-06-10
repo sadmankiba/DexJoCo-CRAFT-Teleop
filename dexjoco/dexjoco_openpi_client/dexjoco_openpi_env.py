@@ -45,7 +45,7 @@ class DexJoCoOpenPIEnv:
             dual_arm: Whether the task uses the dual-arm state/action layout.
             prompt: Language prompt passed to the policy.
             render_mode: Render mode forwarded to the DexJoCo environment.
-            hand: Physical hand model. CRAFT is supported by water_plant only.
+            hand: Physical hand model for a single-arm task.
             pad_state_dim46: Whether to pad single-arm state to 46 dimensions.
             password: List of digits representing the password for the iPad unlock task.
         """
@@ -58,6 +58,8 @@ class DexJoCoOpenPIEnv:
         self.prompt = prompt
         self.render_mode: Literal["rgb_array", "human"] = render_mode
         self.hand = hand
+        if dual_arm and hand == "craft":
+            raise ValueError("CRAFT is supported only for single-arm tasks.")
         self.pad_state_dim46 = pad_state_dim46
         self.password = password
 
@@ -81,7 +83,7 @@ class DexJoCoOpenPIEnv:
                 print(
                     f"Warning: password provided but will be ignored for env {self.env_name}"
                 )
-        if self.env_name == "water_plant":
+        if not self.dual_arm:
             env_kwargs["hand"] = self.hand
 
         self.env = config.get_environment(

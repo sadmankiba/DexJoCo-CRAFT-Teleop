@@ -42,7 +42,7 @@ def _parse_args() -> argparse.Namespace:
         "--hand",
         choices=("allegro", "craft"),
         default="allegro",
-        help="Hand model. CRAFT is currently supported by water_plant only.",
+        help="Hand model used by the selected single-arm task.",
     )
     parser.add_argument("--mode", choices=("random", "sweep"), default="sweep")
     parser.add_argument(
@@ -206,8 +206,6 @@ def _choose_camera(obs: dict, requested_camera: str) -> str:
 
 def main() -> None:
     args = _parse_args()
-    if args.hand == "craft" and args.env != "water_plant":
-        raise ValueError("--hand craft is currently supported only with --env water_plant.")
     if args.steps <= 0 or args.steps_per_segment <= 0:
         raise ValueError("--steps and --steps-per-segment must be positive.")
     if args.position_range <= 0 or args.rotation_range <= 0:
@@ -226,8 +224,7 @@ def main() -> None:
         seed=args.seed,
         randomize_dynamics=args.randomize_dynamics,
     )
-    if args.env == "water_plant":
-        environment_kwargs["hand"] = args.hand
+    environment_kwargs["hand"] = args.hand
     env = config.get_environment(**environment_kwargs)
 
     writer = None

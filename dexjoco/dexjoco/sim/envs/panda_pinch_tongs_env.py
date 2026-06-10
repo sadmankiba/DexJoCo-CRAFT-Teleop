@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation as R
 from ..controllers import opspace
 from ..mujoco_gym_env import MujocoGymEnv
 from ..rendering import MujocoRenderer
+from .hand_models import HandType, SingleArmHand, model_for_hand
 
 _HERE = Path(__file__).parent
 _XML_PATH = _HERE / "xmls" / "arena_arm_hand_table_tongs.xml"
@@ -41,13 +42,17 @@ class PandaPinchTongsGymEnv(MujocoGymEnv):
         physics_dt: float = 0.002,
         render_mode: Literal["rgb_array", "human"] = "rgb_array",
         hz: int = 30,
+        hand: HandType = "allegro",
     ):
+        self.hand = hand
         self.hz = 30
         self.randomize = randomize
         self._randomize_dynamics = randomize_dynamics
 
+        model = model_for_hand(_XML_PATH, hand)
         super().__init__(
-            xml_path=_XML_PATH,
+            xml_path=_XML_PATH if model is None else None,
+            model=model,
             seed=seed,
             control_dt=control_dt,
             physics_dt=physics_dt,
@@ -84,60 +89,7 @@ class PandaPinchTongsGymEnv(MujocoGymEnv):
         self._table_z = 0.92
         self._lift_z = self._table_z + _LIFT_HEIGHT
 
-        self._allegro_joint_names = [
-            "ffj0",
-            "ffj1",
-            "ffj2",
-            "ffj3",
-            "mfj0",
-            "mfj1",
-            "mfj2",
-            "mfj3",
-            "rfj0",
-            "rfj1",
-            "rfj2",
-            "rfj3",
-            "thj0",
-            "thj1",
-            "thj2",
-            "thj3",
-        ]
-        self._allegro_dof_ids = np.asarray(
-            [int(self._model.joint(n).qposadr[0]) for n in self._allegro_joint_names],
-            dtype=int,
-        )
-
-        allegro_actuator_names = [
-            "ffa0",
-            "ffa1",
-            "ffa2",
-            "ffa3",
-            "mfa0",
-            "mfa1",
-            "mfa2",
-            "mfa3",
-            "rfa0",
-            "rfa1",
-            "rfa2",
-            "rfa3",
-            "tha0",
-            "tha1",
-            "tha2",
-            "tha3",
-        ]
-        allegro_ids = []
-        for name in allegro_actuator_names:
-            try:
-                aid = self._model.actuator(name).id
-            except Exception:
-                try:
-                    aid = mujoco.mj_name2id(
-                        self._model, mujoco.mjtObj.mjOBJ_ACTUATOR, name
-                    )
-                except Exception:
-                    aid = -1
-            allegro_ids.append(aid)
-        self._allegro_ctrl_ids = np.asarray(allegro_ids, dtype=int)
+        self._hand = SingleArmHand(self._model, hand)
 
         image_h = int(self._model.vis.global_.offheight)
         image_w = int(self._model.vis.global_.offwidth)
@@ -345,7 +297,7 @@ class PandaPinchTongsGymEnv(MujocoGymEnv):
             )
 
         self._data.qpos[self._panda_dof_ids] = _PANDA_HOME
-        self._data.qpos[self._allegro_dof_ids] = _ALLEGRO_HOME
+        self._hand.reset(self._data)
         mujoco.mj_forward(self._model, self._data)
 
         tcp_pos = self._data.sensor("franka/flange_pos").data
@@ -469,16 +421,7 @@ class PandaPinchTongsGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            try:
-                ctrl_ids = self._allegro_ctrl_ids
-                valid_mask = ctrl_ids >= 0
-                if np.any(valid_mask):
-                    self._data.ctrl[ctrl_ids[valid_mask].astype(int)] = allegro_angles[
-                        valid_mask
-                    ]
-            except Exception:
-                pass
-                # print("[Warning] failed to write Allegro ctrl:", e)
+            self._hand.apply(self._data, allegro_angles)
 
             mujoco.mj_step(self._model, self._data)
 
@@ -525,27 +468,7 @@ class PandaPinchTongsGymEnv(MujocoGymEnv):
         tcp_quat = self._data.sensor("franka/flange_quat").data
         tcp_pose = np.concatenate([tcp_pos, tcp_quat])
 
-        joint_names = [
-            "allegro_right/ffj0_pos",
-            "allegro_right/ffj1_pos",
-            "allegro_right/ffj2_pos",
-            "allegro_right/ffj3_pos",
-            "allegro_right/mfj0_pos",
-            "allegro_right/mfj1_pos",
-            "allegro_right/mfj2_pos",
-            "allegro_right/mfj3_pos",
-            "allegro_right/rfj0_pos",
-            "allegro_right/rfj1_pos",
-            "allegro_right/rfj2_pos",
-            "allegro_right/rfj3_pos",
-            "allegro_right/thj0_pos",
-            "allegro_right/thj1_pos",
-            "allegro_right/thj2_pos",
-            "allegro_right/thj3_pos",
-        ]
-        allegro_qpos = np.array(
-            [self._data.sensor(name).data for name in joint_names], dtype=np.float32
-        )
+        allegro_qpos = self._hand.policy_state(self._data)
 
         obs = {}
         obs["images"] = {}

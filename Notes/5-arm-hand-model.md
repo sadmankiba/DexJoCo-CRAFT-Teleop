@@ -288,18 +288,17 @@ In addition to the MJCF work above, update:
    - Update manual control, headless environment tests, replay tools, and any
      scripts that assume action sizes of 23 or 46.
 
-For repeated hand integrations, the most useful preliminary refactor would be
-to centralize hand specifications: joint names, actuator names, sensor names,
-home pose, action size, and side-specific ordering. At present, these details
-are repeated across task environment files, which makes a truly different hand
-more invasive than the MJCF composition alone suggests.
+Single-arm physical-hand selection is centralized in `hand_models.py`.
+Bimanual integration would still need side-specific names, composition, and
+ordering.
 
-## CRAFT integration in `water_plant`
+## CRAFT integration in single-arm tasks
 
-The single-arm `water_plant` environment supports `hand="allegro"` and
-`hand="craft"`. CRAFT integration follows the compatibility path above:
+All single-arm environments support `hand="allegro"` and `hand="craft"`:
+`water_plant`, `fold_glasses`, `click_mouse`, `hammer_nail`, `pinch_tongs`,
+and `pick_bucket`. CRAFT integration follows the compatibility path above:
 
-- `hand_models.py` loads the existing water-plant arena with `MjSpec`, removes
+- `hand_models.py` loads the selected task arena with `MjSpec`, removes
   the Allegro fingers, actuators, sensors, and exclusions, then attaches the
   finger mechanism from `CRAFT-hand-MJCF/craft_hand_robosuite.xml` at
   `attachment_site`.
@@ -310,6 +309,9 @@ The single-arm `water_plant` environment supports `hand="allegro"` and
 - The environment keeps the 23-value single-arm policy action and 16-value
   hand observation, so existing wrappers and policy-facing code do not need a
   different action shape.
+- `SingleArmHand` centralizes physical joint and actuator IDs, reset/default
+  poses, action mapping and clipping, and Allegro-compatible observations.
+  Each task uses this adapter instead of duplicating Allegro-specific control.
 
 The policy-facing values always use Allegro control ranges. Before mapping,
 each Allegro target is normalized to a percentage of its own control range.
@@ -412,7 +414,5 @@ CRAFT's task-relevant finger workspace close to the Allegro workspace. This
 is more suitable for evaluating Allegro-trained policies through the
 Allegro-to-CRAFT action mapping than attaching the unmodified CRAFT base.
 
-This first integration is intentionally limited to the single-arm
-`water_plant` task. Other tasks can adopt it by using the same model
-composition and generic hand-control path; bimanual support still requires
-side-specific naming and mappings.
+The same composition and `SingleArmHand` adapter are used by every single-arm
+task. Bimanual support still requires side-specific naming and mappings.

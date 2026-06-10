@@ -12,6 +12,7 @@ from scipy.spatial.transform import Rotation as R
 from ..controllers import opspace
 from ..mujoco_gym_env import GymRenderingSpec, MujocoGymEnv
 from ..rendering import MujocoRenderer
+from .hand_models import HandType, SingleArmHand, model_for_hand
 
 _HERE = Path(__file__).parent
 _XML_PATH = _HERE / "xmls" / "arena_arm_hand_monitor_mouse.xml"
@@ -47,12 +48,16 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
         render_mode: Literal["rgb_array", "human"] = "rgb_array",
         hz: int = 30,
         randomize_dynamics: bool = False,
+        hand: HandType = "allegro",
     ):
+        self.hand = hand
         self.hz = hz
         self.randomize = randomize
         self._randomize_dynamics = randomize_dynamics
+        model = model_for_hand(_XML_PATH, hand)
         super().__init__(
-            xml_path=_XML_PATH,
+            xml_path=_XML_PATH if model is None else None,
+            model=model,
             seed=seed,
             control_dt=control_dt,
             physics_dt=physics_dt,
@@ -86,74 +91,7 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
         except Exception:
             self._table_site_id = None
 
-        self._allegro_joint_names = [
-            "ffj0",
-            "ffj1",
-            "ffj2",
-            "ffj3",
-            "mfj0",
-            "mfj1",
-            "mfj2",
-            "mfj3",
-            "rfj0",
-            "rfj1",
-            "rfj2",
-            "rfj3",
-            "thj0",
-            "thj1",
-            "thj2",
-            "thj3",
-        ]
-        self._allegro_dof_ids = np.asarray(
-            [int(self._model.joint(n).qposadr[0]) for n in self._allegro_joint_names],
-            dtype=int,
-        )
-
-        allegro_actuator_names = [
-            "ffa0",
-            "ffa1",
-            "ffa2",
-            "ffa3",
-            "mfa0",
-            "mfa1",
-            "mfa2",
-            "mfa3",
-            "rfa0",
-            "rfa1",
-            "rfa2",
-            "rfa3",
-            "tha0",
-            "tha1",
-            "tha2",
-            "tha3",
-        ]
-        allegro_ids = []
-        for name in allegro_actuator_names:
-            try:
-                aid = self._model.actuator(name).id
-            except Exception:
-                try:
-                    aid = mujoco.mj_name2id(
-                        self._model, mujoco.mjtObj.mjOBJ_ACTUATOR, name
-                    )
-                except Exception:
-                    aid = -1
-            allegro_ids.append(aid)
-        self._allegro_ctrl_ids = np.asarray(allegro_ids, dtype=int)
-
-        jt = mujoco.mjtObj.mjOBJ_JOINT
-        qpos_addrs = []
-        for name in self._allegro_joint_names:
-            jid = mujoco.mj_name2id(self._model, jt, name)
-            if jid < 0:
-                qpos_addrs.append(None)
-            else:
-                try:
-                    addr = int(self._model.jnt_qposadr[jid])
-                    qpos_addrs.append(addr)
-                except Exception:
-                    qpos_addrs.append(None)
-        self._allegro_qpos_addrs = qpos_addrs
+        self._hand = SingleArmHand(self._model, hand)
 
         self._allegro_default_pose = np.array(
             [
@@ -417,7 +355,7 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
             self._model.geom_size[gid, 1] = self._table_leg_half_len0[gid] + self.delta_h
 
         self._data.qpos[self._panda_dof_ids] = _PANDA_HOME
-        self._data.qpos[self._allegro_dof_ids] = _ALLEGRO_HOME
+        self._hand.reset(self._data)
         mujoco.mj_forward(self._model, self._data)
 
         tcp_pos = self._data.sensor("franka/flange_pos").data
@@ -479,22 +417,8 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
             pass
             # print("[Warning] failed to set mousepad_root pose:", e)
 
-        try:
-            for addr, val in zip(self._allegro_qpos_addrs, self._allegro_default_pose):
-                if addr is None:
-                    continue
-                self._data.qpos[addr] = float(val)
-            mujoco.mj_forward(self._model, self._data)
-
-            ctrl_ids = self._allegro_ctrl_ids
-            valid_mask = ctrl_ids >= 0
-            if np.any(valid_mask):
-                self._data.ctrl[ctrl_ids[valid_mask].astype(int)] = self._allegro_default_pose[
-                    valid_mask
-                ]
-        except Exception:
-            pass
-            # print("[Warning] failed to set Allegro initial qpos in reset():", e)
+        self._hand.set_pose(self._data, self._allegro_default_pose)
+        mujoco.mj_forward(self._model, self._data)
 
         if self.randomize:
             self.randomize_lighting()
@@ -577,15 +501,7 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            try:
-                ctrl_ids = self._allegro_ctrl_ids
-                valid_mask = ctrl_ids >= 0
-                if np.any(valid_mask):
-                    target_qpos = allegro_angles
-                    self._data.ctrl[ctrl_ids[valid_mask].astype(int)] = target_qpos[valid_mask]
-            except Exception:
-                pass
-                # print("[Warning] failed to write Allegro ctrl:", e)
+            self._hand.apply(self._data, allegro_angles)
 
             mujoco.mj_step(self._model, self._data)
 
@@ -657,27 +573,7 @@ class PandaClickMouseGymEnv(MujocoGymEnv):
         tcp_quat = self._data.sensor("franka/flange_quat").data
         tcp_pose = np.concatenate([tcp_pos, tcp_quat])
 
-        joint_names = [
-            "allegro_right/ffj0_pos",
-            "allegro_right/ffj1_pos",
-            "allegro_right/ffj2_pos",
-            "allegro_right/ffj3_pos",
-            "allegro_right/mfj0_pos",
-            "allegro_right/mfj1_pos",
-            "allegro_right/mfj2_pos",
-            "allegro_right/mfj3_pos",
-            "allegro_right/rfj0_pos",
-            "allegro_right/rfj1_pos",
-            "allegro_right/rfj2_pos",
-            "allegro_right/rfj3_pos",
-            "allegro_right/thj0_pos",
-            "allegro_right/thj1_pos",
-            "allegro_right/thj2_pos",
-            "allegro_right/thj3_pos",
-        ]
-        allegro_qpos = np.array(
-            [self._data.sensor(name).data for name in joint_names], dtype=np.float32
-        )
+        allegro_qpos = self._hand.policy_state(self._data)
 
         obs = {
             "state": {

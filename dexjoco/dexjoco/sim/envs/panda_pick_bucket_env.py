@@ -11,6 +11,7 @@ from scipy.spatial.transform import Rotation as R
 from ..controllers import opspace
 from ..mujoco_gym_env import GymRenderingSpec, MujocoGymEnv
 from ..rendering import MujocoRenderer
+from .hand_models import HandType, SingleArmHand, model_for_hand
 
 _HERE = Path(__file__).parent
 _XML_PATH = _HERE / "xmls" / "arena_arm_hand_bucket_pick.xml"
@@ -46,14 +47,18 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
         randomize_dynamics: bool = False,
         config=None,
         hz=10,
+        hand: HandType = "allegro",
     ):
+        self.hand = hand
         self.hz = 30
         self._action_scale = action_scale
         self.randomize = randomize
         self._randomize_dynamics = randomize_dynamics
 
+        model = model_for_hand(_XML_PATH, hand)
         super().__init__(
-            xml_path=_XML_PATH,
+            xml_path=_XML_PATH if model is None else None,
+            model=model,
             seed=seed,
             control_dt=control_dt,
             physics_dt=physics_dt,
@@ -83,66 +88,8 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
             [self._model.actuator(f"actuator{i}").id for i in range(1, 8)]
         )
 
-        # Allegro
-        self._agllegro_dof_ids = None  # to be filled below
-
         self._site_id = self._model.site("attachment_site").id
-
-        # Allegro joint names
-        self._allegro_joint_names = [
-            "ffj0",
-            "ffj1",
-            "ffj2",
-            "ffj3",
-            "mfj0",
-            "mfj1",
-            "mfj2",
-            "mfj3",
-            "rfj0",
-            "rfj1",
-            "rfj2",
-            "rfj3",
-            "thj0",
-            "thj1",
-            "thj2",
-            "thj3",
-        ]
-        self._allegro_dof_ids = np.asarray(
-            [int(self._model.joint(n).qposadr[0]) for n in self._allegro_joint_names],
-            dtype=int,
-        )
-        allegro_actuator_names = [
-            "ffa0",
-            "ffa1",
-            "ffa2",
-            "ffa3",
-            "mfa0",
-            "mfa1",
-            "mfa2",
-            "mfa3",
-            "rfa0",
-            "rfa1",
-            "rfa2",
-            "rfa3",
-            "tha0",
-            "tha1",
-            "tha2",
-            "tha3",
-        ]
-        # Get actuator ids (fall back to mj_name2id if necessary)
-        allegro_ids = []
-        for name in allegro_actuator_names:
-            try:
-                aid = self._model.actuator(name).id
-            except Exception:
-                try:
-                    aid = mujoco.mj_name2id(
-                        self._model, mujoco.mjtObj.mjOBJ_ACTUATOR, name
-                    )
-                except Exception:
-                    aid = -1
-            allegro_ids.append(aid)
-        self._allegro_ctrl_ids = np.asarray(allegro_ids, dtype=int)
+        self._hand = SingleArmHand(self._model, hand)
 
         # Observation space
         state_space = spaces.Dict(
@@ -389,7 +336,7 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
 
         # Reset arm to home position.
         self._data.qpos[self._panda_dof_ids] = _PANDA_HOME
-        self._data.qpos[self._allegro_dof_ids] = _ALLEGRO_HOME
+        self._hand.reset(self._data)
 
         mujoco.mj_forward(self._model, self._data)
         # Reset mocap body to home position.
@@ -547,19 +494,7 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            try:
-                ctrl_ids = self._allegro_ctrl_ids
-                valid_mask = ctrl_ids >= 0
-
-                if np.any(valid_mask):
-                    target_qpos = allegro_angles
-                    self._data.ctrl[ctrl_ids[valid_mask].astype(int)] = target_qpos[
-                        valid_mask
-                    ]
-
-            except Exception:
-                pass
-                # print("[Warning] failed to write Allegro ctrl:", e)
+            self._hand.apply(self._data, allegro_angles)
 
             mujoco.mj_step(self._model, self._data)
 
@@ -613,28 +548,7 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
         tcp_pos = self._data.sensor("franka/flange_pos").data
         tcp_quat = self._data.sensor("franka/flange_quat").data
         tcp_pose = np.concatenate([tcp_pos, tcp_quat])
-        joint_names = [
-            "allegro_right/ffj0_pos",
-            "allegro_right/ffj1_pos",
-            "allegro_right/ffj2_pos",
-            "allegro_right/ffj3_pos",
-            "allegro_right/mfj0_pos",
-            "allegro_right/mfj1_pos",
-            "allegro_right/mfj2_pos",
-            "allegro_right/mfj3_pos",
-            "allegro_right/rfj0_pos",
-            "allegro_right/rfj1_pos",
-            "allegro_right/rfj2_pos",
-            "allegro_right/rfj3_pos",
-            "allegro_right/thj0_pos",
-            "allegro_right/thj1_pos",
-            "allegro_right/thj2_pos",
-            "allegro_right/thj3_pos",
-        ]
-
-        allegro_qpos = np.array(
-            [self._data.sensor(name).data for name in joint_names], dtype=np.float32
-        )
+        allegro_qpos = self._hand.policy_state(self._data)
 
         obs["state"] = {
             "tcp_pose": tcp_pose,

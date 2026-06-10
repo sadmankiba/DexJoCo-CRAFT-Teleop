@@ -14,8 +14,8 @@ Single-arm DexJoCo tasks accept a 23-dimensional action:
 ```
 
 With `--hand allegro`, the final values directly target the 16 Allegro joints.
-With `--hand craft`, `water_plant` maps them to CRAFT's 15 actuators while
-preserving the same policy-facing action shape. In both cases, manual actions
+With `--hand craft`, the selected single-arm task maps them to CRAFT's 15
+actuators while preserving the same policy-facing action shape. In both cases, manual actions
 use Allegro control ranges. The CRAFT environment normalizes those values
 within the Allegro ranges and denormalizes them into CRAFT actuator ranges.
 
@@ -101,8 +101,8 @@ MUJOCO_GL=egl python scripts/manual_action.py \
 three parts of a sweep. The default value of 10 produces smooth movement while
 keeping the complete sweep below the normal 1000-step task horizon.
 
-CRAFT is currently available only for `water_plant`. The script still prints
-and sweeps the Allegro-compatible controls. In the CRAFT environment, ring and
+CRAFT is available for every single-arm task listed above. The script still
+prints and sweeps the Allegro-compatible controls. In a CRAFT environment, ring and
 pinky move together, while the normalized average of each Allegro
 medial/distal pair becomes the physical CRAFT coupled target. Non-thumb
 sideways controls use one tenth of CRAFT's physical XML range so their
@@ -138,7 +138,7 @@ dynamics randomization.
 
 ```text
 --env                  Single-arm task to run
---hand                 allegro or craft; craft currently requires water_plant
+--hand                 allegro or craft
 --mode                 random or sweep
 --steps                Number of random actions
 --steps-per-segment    Interpolation steps per sweep segment
@@ -154,19 +154,3 @@ dynamics randomization.
 
 Run `python scripts/manual_action.py --help` for the complete command-line
 reference.
-
-## Verified outputs
-
-The implementation was tested with both hands in `water_plant`. Example
-generated videos are:
-
-```text
-outputs/manual_water_plant_allegro_random.mp4
-outputs/manual_water_plant_craft_aligned_front_final.mp4
-outputs/manual_water_plant_craft_aligned_wrist_final.mp4
-```
-
-Both videos were checked as H.264, `640 x 640`, 30 FPS files and visually
-inspected to confirm that the arm and selected hand are attached and move.
-The aligned CRAFT videos use the Allegro-palm / CRAFT-finger hybrid mount
-described in [`5-arm-hand-model.md`](5-arm-hand-model.md).
