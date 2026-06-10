@@ -479,7 +479,6 @@ MUJOCO_GL=glfw python scripts/record_demos_zarr.py \
   --teleop_source hamer \
   --render_mode human \
   --show_sim_cameras=False \
-  --hamer_config configs/teleop/hamer_single_arm.yaml \
   --hamer_camera logitech \
   --hamer-device-index 0 \
   --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \

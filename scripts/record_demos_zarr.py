@@ -9,6 +9,7 @@ For each successful episode, the script writes:
 
 import copy
 import datetime
+import warnings
 from pathlib import Path
 
 import cv2
@@ -630,6 +631,66 @@ def _has_displayable_wrist_images(obs) -> bool:
     return False
 
 
+def _iter_env_chain(env):
+    current = env
+    seen = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        yield current
+        current = getattr(current, "env", None)
+
+
+def _glfw_warning_seen(caught_warnings) -> bool:
+    return any(
+        "GLFW library is not initialized" in str(warning.message)
+        for warning in caught_warnings
+    )
+
+
+def _viewer_window_closed(env) -> bool:
+    try:
+        import glfw
+    except Exception:
+        return False
+
+    for wrapped_env in _iter_env_chain(env):
+        for renderer_attr in ("_viewer", "_mj_viewer"):
+            renderer = getattr(wrapped_env, renderer_attr, None)
+            if renderer is None:
+                continue
+            viewers = []
+            renderer_viewers = getattr(renderer, "_viewers", None)
+            if isinstance(renderer_viewers, dict):
+                viewers.extend(renderer_viewers.values())
+            viewers.append(getattr(renderer, "viewer", None))
+            viewers.append(renderer)
+
+            for viewer in viewers:
+                if viewer is None or not hasattr(viewer, "window"):
+                    continue
+                window = getattr(viewer, "window", None)
+                if window is None:
+                    return True
+                with warnings.catch_warnings(record=True) as caught:
+                    warnings.simplefilter("always")
+                    try:
+                        should_close = bool(glfw.window_should_close(window))
+                    except Exception:
+                        return True
+                if should_close or _glfw_warning_seen(caught):
+                    return True
+    return False
+
+
+def _is_glfw_shutdown_error(exc: BaseException) -> bool:
+    message = str(exc)
+    return (
+        "GLFW library is not initialized" in message
+        or "glfw" in message.lower()
+        and "not initialized" in message.lower()
+    )
+
+
 def main(_argv):
     task_id = FLAGS.exp_name
 
@@ -676,125 +737,184 @@ def main(_argv):
     returns = 0.0
     total_steps = 0
 
+    def save_pending_episode(reason: str):
+        nonlocal trajectory, returns, success_count, failure_count
+        if not trajectory:
+            print(f"[Teleop] {reason}; no pending trajectory to save.")
+            return
+
+        last_info = trajectory[-1].get("infos") or trajectory[-1].get("info") or {}
+        success = isinstance(last_info, dict) and bool(last_info.get("succeed", False))
+        if success:
+            success_count += 1
+            demo_dir = _write_demo_zarr_and_videos(
+                trajectory,
+                task_id,
+                success_count,
+                base_out,
+                FLAGS.video_fps,
+                save_side_by_side=save_hamer_side_by_side,
+                side_by_side_height=FLAGS.side_by_side_height,
+            )
+            saved_demo_dirs.append(demo_dir)
+            print(f"[Saved] success #{success_count} -> {demo_dir}")
+            pbar.update(1)
+        elif FLAGS.save_failures:
+            failure_count += 1
+            demo_dir = _write_demo_zarr_and_videos(
+                trajectory,
+                task_id,
+                failure_count,
+                base_out,
+                FLAGS.video_fps,
+                episode_label="failure",
+                save_side_by_side=save_hamer_side_by_side,
+                side_by_side_height=FLAGS.side_by_side_height,
+            )
+            saved_demo_dirs.append(demo_dir)
+            print(f"[Saved] failure #{failure_count} -> {demo_dir}")
+        else:
+            print(f"[Teleop] {reason}; pending failed episode was not saved because --save-failures is off.")
+
+        trajectory = []
+        returns = 0.0
+
     # Wrist-camera viewer initialization (optional)
     wrist_cam_viewer = None
     if FLAGS.show_sim_cameras and _has_displayable_wrist_images(obs):
         wrist_cam_viewer = WristCameraViewer()
 
-    # Main collection loop
-    while success_count < success_needed:
-        actions = np.zeros(env.action_space.sample().shape)
+    try:
+        # Main collection loop
+        while success_count < success_needed:
+            actions = np.zeros(env.action_space.sample().shape)
 
-        # Capture depth now (env state currently matches `obs`); it'll be
-        # stored alongside `obs` below for parity with the RGB cameras.
-        depth_now = None
-        if FLAGS.save_depth and isinstance(obs, dict):
-            obs_image_keys = [
-                k for k, v in obs.items()
-                if k not in ("state", "low_dim")
-                and isinstance(v, np.ndarray) and v.ndim >= 3 and v.shape[-1] == 3
-            ]
-            depth_now = collect_depth_frames(env, obs_image_keys)
+            # Capture depth now (env state currently matches `obs`); it'll be
+            # stored alongside `obs` below for parity with the RGB cameras.
+            depth_now = None
+            if FLAGS.save_depth and isinstance(obs, dict):
+                obs_image_keys = [
+                    k for k, v in obs.items()
+                    if k not in ("state", "low_dim")
+                    and isinstance(v, np.ndarray) and v.ndim >= 3 and v.shape[-1] == 3
+                ]
+                depth_now = collect_depth_frames(env, obs_image_keys)
 
-        if (
-            FLAGS.show_sim_cameras
-            and wrist_cam_viewer is None
-            and _has_displayable_wrist_images(obs)
-        ):
-            wrist_cam_viewer = WristCameraViewer()
+            if (
+                FLAGS.show_sim_cameras
+                and wrist_cam_viewer is None
+                and _has_displayable_wrist_images(obs)
+            ):
+                wrist_cam_viewer = WristCameraViewer()
 
-        if wrist_cam_viewer is not None:
-            key = wrist_cam_viewer.update_and_show(obs)
-            if key == ord("r"):
-                print("[Keyboard] Reset triggered")
+            if wrist_cam_viewer is not None:
+                key = wrist_cam_viewer.update_and_show(obs)
+                if key == ord("r"):
+                    print("[Keyboard] Reset triggered")
+                    trajectory = []
+                    returns = 0.0
+                    obs, info = env.reset()
+                    continue
+
+            next_obs, rew, done, truncated, info = env.step(actions)
+            total_steps += 1
+            returns += rew
+
+            if "intervene_action" in info:
+                actions = info["intervene_action"]
+
+            actions = _flatten_action_for_storage(actions)
+            transition = copy.deepcopy(
+                dict(observations=obs, actions=actions, dones=done, infos=info)
+            )
+            if depth_now is not None:
+                transition["depth"] = depth_now
+            trajectory.append(transition)
+
+            pbar.set_description(f"Return: {returns}")
+            obs = next_obs
+
+            if info.get("manual_reset", False):
+                print("[Teleop] Manual reset triggered; dropping current trajectory.")
                 trajectory = []
                 returns = 0.0
                 obs, info = env.reset()
                 continue
 
-        next_obs, rew, done, truncated, info = env.step(actions)
-        total_steps += 1
-        returns += rew
-
-        if "intervene_action" in info:
-            actions = info["intervene_action"]
-
-        actions = _flatten_action_for_storage(actions)
-        transition = copy.deepcopy(
-            dict(observations=obs, actions=actions, dones=done, infos=info)
-        )
-        if depth_now is not None:
-            transition["depth"] = depth_now
-        trajectory.append(transition)
-
-        pbar.set_description(f"Return: {returns}")
-        obs = next_obs
-
-        if info.get("manual_reset", False):
-            print("[Teleop] Manual reset triggered; dropping current trajectory.")
-            trajectory = []
-            returns = 0.0
-            obs, info = env.reset()
-            continue
-
-        if done:
-            teleop_exhausted = bool(info.get("teleop_exhausted", False))
-            stop_after_video_episode = (
-                task_id in SINGLE_ARM_TASK_IDS
-                and FLAGS.teleop_source == "hamer"
-                and hamer_config is not None
-                and hamer_config.camera == "video"
-            )
-            if info.get("succeed", False):
-                success_count += 1
-                demo_dir = _write_demo_zarr_and_videos(
-                    trajectory,
-                    task_id,
-                    success_count,
-                    base_out,
-                    FLAGS.video_fps,
-                    save_side_by_side=save_hamer_side_by_side,
-                    side_by_side_height=FLAGS.side_by_side_height,
+            if done:
+                teleop_exhausted = bool(info.get("teleop_exhausted", False))
+                stop_after_video_episode = (
+                    task_id in SINGLE_ARM_TASK_IDS
+                    and FLAGS.teleop_source == "hamer"
+                    and hamer_config is not None
+                    and hamer_config.camera == "video"
                 )
-                saved_demo_dirs.append(demo_dir)
-                print(f"[Saved] success #{success_count} -> {demo_dir}")
-                pbar.update(1)
-
-                # release trajectory
-                trajectory = []
-                returns = 0.0
-            else:
-                if FLAGS.save_failures:
-                    failure_count += 1
+                if info.get("succeed", False):
+                    success_count += 1
                     demo_dir = _write_demo_zarr_and_videos(
                         trajectory,
                         task_id,
-                        failure_count,
+                        success_count,
                         base_out,
                         FLAGS.video_fps,
-                        episode_label="failure",
                         save_side_by_side=save_hamer_side_by_side,
                         side_by_side_height=FLAGS.side_by_side_height,
                     )
                     saved_demo_dirs.append(demo_dir)
-                    print(f"[Saved] failure #{failure_count} -> {demo_dir}")
+                    print(f"[Saved] success #{success_count} -> {demo_dir}")
+                    pbar.update(1)
 
-                trajectory = []
-                returns = 0.0
-
-            if teleop_exhausted or stop_after_video_episode:
-                reason = info.get("teleop_exhausted_reason", "teleop_source_finished")
-                if teleop_exhausted:
-                    print(f"[Teleop] Source exhausted ({reason}); stopping collection.")
+                    # release trajectory
+                    trajectory = []
+                    returns = 0.0
                 else:
-                    print("[Teleop] HaMeR video episode finished; stopping collection.")
+                    if FLAGS.save_failures:
+                        failure_count += 1
+                        demo_dir = _write_demo_zarr_and_videos(
+                            trajectory,
+                            task_id,
+                            failure_count,
+                            base_out,
+                            FLAGS.video_fps,
+                            episode_label="failure",
+                            save_side_by_side=save_hamer_side_by_side,
+                            side_by_side_height=FLAGS.side_by_side_height,
+                        )
+                        saved_demo_dirs.append(demo_dir)
+                        print(f"[Saved] failure #{failure_count} -> {demo_dir}")
+
+                    trajectory = []
+                    returns = 0.0
+
+                if teleop_exhausted or stop_after_video_episode:
+                    reason = info.get("teleop_exhausted_reason", "teleop_source_finished")
+                    if teleop_exhausted:
+                        print(f"[Teleop] Source exhausted ({reason}); stopping collection.")
+                    else:
+                        print("[Teleop] HaMeR video episode finished; stopping collection.")
+                    break
+
+                obs, info = env.reset()
+
+            if _viewer_window_closed(env):
+                print("[Teleop] Simulation viewer closed; stopping collection.")
+                save_pending_episode("Simulation viewer closed")
                 break
 
-            obs, info = env.reset()
-
-        if FLAGS.max_steps > 0 and total_steps >= FLAGS.max_steps:
-            print(f"Reached max_steps={FLAGS.max_steps}; stopping run.")
-            break
+            if FLAGS.max_steps > 0 and total_steps >= FLAGS.max_steps:
+                print(f"Reached max_steps={FLAGS.max_steps}; stopping run.")
+                save_pending_episode("Reached max_steps")
+                break
+    except KeyboardInterrupt:
+        print("\n[Teleop] Keyboard interrupt; stopping collection.")
+        save_pending_episode("Keyboard interrupt")
+    except Exception as exc:
+        if _is_glfw_shutdown_error(exc):
+            print(f"[Teleop] GLFW viewer shutdown detected ({exc}); stopping collection.")
+            save_pending_episode("GLFW viewer shutdown")
+        else:
+            save_pending_episode(f"Unhandled exception before exit: {exc}")
+            raise
 
     print(f"Collected {success_count} successful demos. Individual demo directories:")
     for p in saved_demo_dirs:

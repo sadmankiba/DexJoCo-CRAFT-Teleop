@@ -24,10 +24,10 @@ selection: largest_area
 
 position_mode: cam_t
 orientation_mode: none
-pose_scale: [1.8, 2.6, 0.03]
+pose_scale: [2.2, 3.5, 0.04]
 axes: [0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0]
-workspace_delta_low: [-0.35, -0.40, -0.35]
-workspace_delta_high: [0.35, 0.40, 0.35]
+workspace_delta_low: [-0.55, -0.60, -0.55]
+workspace_delta_high: [0.55, 0.60, 0.55]
 filter_alpha: 0.35
 filter_max_step: 0.04
 
