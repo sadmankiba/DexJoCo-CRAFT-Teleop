@@ -4,6 +4,11 @@ __pycache__/
 .DS_Store
 .vscode/
 water_plant_*/
+click_mouse_*/
+hammer_nail_*/
+fold_glasses_*/
+pinch_tongs_*/
+pick_bucket_*/
 
 /outputs
 /checkpoints
