@@ -154,9 +154,10 @@ CRAFT_DIGIT_OFFSETS = {
     "middle1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, 0.005007),
     "ring1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002452),
     "pinky1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.009911),
-    "thumbmcp": (-0.033758, 0.014369, -0.027598),
 }
 CRAFT_DIGIT_QUATS = {
+    # Keep the fitted thumb body rotation, but preserve the original MJCF
+    # thumbmcp translation so the thumb stays tucked toward the fingers.
     "thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494),
 }
 # Fitted in the standard Allegro-aligned CRAFT body frames. These make the
