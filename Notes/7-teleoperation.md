@@ -30,6 +30,7 @@ they do not currently produce the arm control target.
 | [`teleoperation/vive_bridge/send_vive_pose.py`](../teleoperation/vive_bridge/send_vive_pose.py) | Reads OpenVR tracker poses and publishes them over UDP. |
 | [`teleoperation/rokoko/`](../teleoperation/rokoko) | Parses Rokoko packets and publishes canonicalized hand keypoints. |
 | [`teleoperation/GeoRT/`](../teleoperation/GeoRT) | Retargets human keypoints to Allegro joint targets. |
+| [`dexjoco/tasks/hamer_teleop.py`](../dexjoco/dexjoco/tasks/hamer_teleop.py) | Runs HaMeR on camera/video frames and produces a direct CRAFT teleop action for water_plant. |
 
 ## Where teleoperation and policy control branch
 
@@ -191,6 +192,13 @@ When CRAFT is selected in a supported single-arm environment, this remains a
 16-value Allegro-compatible interface. The raw environment maps those targets
 to CRAFT controls through `SingleArmHand`.
 
+The new HaMeR teleoperation path is different: it uses camera/video frames,
+HaMeR wrist pose prediction, and the HaMeR-to-CRAFT adapter from
+`hand-hamer-vision-teleop`. For the current DexJoCo implementation, the
+HaMeR branch is enabled only for `water_plant` with `hand='craft'`, and it
+emits a direct 15-value CRAFT actuator block instead of the 16-value Allegro
+compatibility block.
+
 ## Task action formats
 
 ### Single arm
@@ -237,6 +245,21 @@ The recorder also saves quaternion actions as rotation-vector actions:
 single arm: (23,) quaternion action -> (22,) rotation-vector action
 bimanual:   (46,) quaternion action -> (44,) rotation-vector action
 ```
+
+### HaMeR teleoperation action shape
+
+The HaMeR wrapper keeps the arm pose in the same 7-value format but writes a
+direct CRAFT hand block:
+
+```text
+np.ndarray shape (22,), float64
+[target_position_xyz (3), target_quaternion_wxyz (4), CRAFT hand targets (15)]
+```
+
+`PandaWaterPlantGymEnv.step()` recognizes that shorter direct-Craft block when
+`hand='craft'` and writes it directly through `SingleArmHand.apply_direct()`.
+The existing Vive/Rokoko teleoperation path still uses the 23-value
+Allegro-compatible action.
 
 ## Applying the action in MuJoCo
 
@@ -348,3 +371,49 @@ When the new source cannot reasonably publish the current UDP contracts:
 Keeping the raw task action unchanged is the key boundary. It lets new
 teleoperation hardware reuse all existing task environments, controllers,
 CRAFT mapping, success logic, and demonstration tooling.
+
+## HaMeR vision teleoperation
+
+The DexJoCo HaMeR path is a thin local wrapper around the neighboring
+`hand-hamer-vision-teleop` checkout. The wrapper loads the HaMeR/ViTPose
+models, reads frames from a camera or video file, and converts the best right
+hand detection into two signals:
+
+1. A relative wrist pose built from HaMeR `cam_t` and `global_orient`.
+2. Direct CRAFT actuator values from the HaMeR-to-CRAFT calibration bridge.
+
+The action flow is:
+
+```text
+video/camera frame
+  -> ViTPose right-hand boxes
+  -> HaMeR inference
+  -> cam_t + global_orient relative to the enable-time frame
+  -> 7-value arm target
+  -> HamerCraftAdapter
+  -> 15-value direct CRAFT hand target
+  -> PandaWaterPlantGymEnv.step()
+  -> direct CRAFT actuators + Panda opspace controller
+```
+
+This path is intentionally narrower than the Vive/Rokoko teleop path. It is
+currently enabled only for `water_plant`, and only when the task is created
+with `hand='craft'` and `teleop_source='hamer'`.
+
+### How to run it
+
+The collection script now exposes the needed flags:
+
+```bash
+MUJOCO_GL=egl python scripts/record_demos_zarr.py \
+  --exp_name water_plant \
+  --hand craft \
+  --teleop_source hamer \
+  --hamer_camera video \
+  --hamer_video_path /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/robosuite/data/Arm-Teleop-Me.mp4 \
+  --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop
+```
+
+For a live camera, switch `--hamer_camera` to `realsense` or `logitech` and
+pass the corresponding device settings. The wrapper uses the first detected
+right hand, so a single-hand video works best for smoke tests.

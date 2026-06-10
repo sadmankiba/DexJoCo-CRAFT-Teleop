@@ -74,6 +74,32 @@ flags.DEFINE_bool(
     "transition. When False, the screen flips to unlocked instantly on the "
     "final correct press.",
 )
+flags.DEFINE_enum(
+    "teleop_source",
+    "vive",
+    ["vive", "hamer"],
+    "Teleoperation source for single-arm tasks.",
+)
+flags.DEFINE_string("hand", "allegro", "Hand model to use for single-arm tasks.")
+flags.DEFINE_string(
+    "hamer_root",
+    None,
+    "Path to the neighboring hand-hamer-vision-teleop checkout.",
+)
+flags.DEFINE_enum(
+    "hamer_camera",
+    "video",
+    ["video", "realsense", "logitech"],
+    "Camera source used by the HaMeR teleop path.",
+)
+flags.DEFINE_string("hamer_video_path", None, "Input video for HaMeR teleop when using --hamer_camera=video.")
+flags.DEFINE_integer("hamer_video_start_frame", 0, "First frame to read from the HaMeR input video.")
+flags.DEFINE_integer("hamer_max_frames", 0, "Optional HaMeR frame limit; 0 means unlimited.")
+flags.DEFINE_float("hamer_image_scale", 1.0, "Scale factor applied before HaMeR detection.")
+flags.DEFINE_float("hamer_pose_scale", 1.5, "Translation scale for HaMeR wrist motion.")
+flags.DEFINE_string("hamer_craft_calibration_file", None, "Optional HaMeR-to-CRAFT calibration file.")
+flags.DEFINE_float("hamer_craft_smoothing_alpha", 0.5, "Smoothing factor for HaMeR-to-CRAFT mapping.")
+flags.DEFINE_bool("hamer_visualize_joints", False, "Overlay HaMeR joints in the source preview.")
 
 
 def _ensure_base_outdir(base: str) -> Path:
@@ -451,6 +477,20 @@ def main(_argv):
         env_extra_kwargs["camera_screen_effect"] = FLAGS.camera_screen_effect
     if task_id == "bimanual_unlock_ipad":
         env_extra_kwargs["ipad_screen_effect"] = FLAGS.ipad_screen_effect
+    if task_id == "water_plant":
+        env_extra_kwargs["hand"] = FLAGS.hand
+        env_extra_kwargs["teleop_source"] = FLAGS.teleop_source
+        if FLAGS.teleop_source == "hamer":
+            env_extra_kwargs["hamer_root"] = FLAGS.hamer_root
+            env_extra_kwargs["hamer_camera"] = FLAGS.hamer_camera
+            env_extra_kwargs["hamer_video_path"] = FLAGS.hamer_video_path
+            env_extra_kwargs["hamer_video_start_frame"] = FLAGS.hamer_video_start_frame
+            env_extra_kwargs["hamer_max_frames"] = FLAGS.hamer_max_frames or None
+            env_extra_kwargs["hamer_image_scale"] = FLAGS.hamer_image_scale
+            env_extra_kwargs["hamer_pose_scale"] = FLAGS.hamer_pose_scale
+            env_extra_kwargs["hamer_craft_calibration_file"] = FLAGS.hamer_craft_calibration_file
+            env_extra_kwargs["hamer_craft_smoothing_alpha"] = FLAGS.hamer_craft_smoothing_alpha
+            env_extra_kwargs["hamer_visualize_joints"] = FLAGS.hamer_visualize_joints
 
     env = config.get_environment(
         render_mode=FLAGS.render_mode,

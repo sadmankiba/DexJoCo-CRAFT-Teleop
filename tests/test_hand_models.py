@@ -1,33 +1,37 @@
 from pathlib import Path
+import importlib.util
 
 import mujoco
 import numpy as np
 import pytest
 
-from dexjoco.sim.envs.hand_models import (
-    ALLEGRO_ACTUATOR_NAMES,
-    ALLEGRO_CTRL_HIGH,
-    ALLEGRO_CTRL_LOW,
-    ALLEGRO_CTRL_RANGE,
-    ALLEGRO_HOME,
-    CRAFT_ACTUATOR_NAMES,
-    CRAFT_ACTUATED_JOINT_INDICES,
-    CRAFT_CTRL_HIGH,
-    CRAFT_CTRL_LOW,
-    CRAFT_CTRL_RANGE,
-    CRAFT_MAPPING_CTRL_HIGH,
-    CRAFT_MAPPING_CTRL_LOW,
-    CRAFT_MAPPING_CTRL_RANGE,
-    SingleArmHand,
-    allegro_to_craft,
-    compose_craft_hand_model,
-    craft_joint_positions,
-    craft_to_allegro,
-    hand_home,
-)
-
-
 REPO_ROOT = Path(__file__).resolve().parents[1]
+_HAND_MODELS_PATH = REPO_ROOT / "dexjoco/dexjoco/sim/envs/hand_models.py"
+_HAND_MODELS_SPEC = importlib.util.spec_from_file_location("hand_models_test_module", _HAND_MODELS_PATH)
+_HAND_MODELS = importlib.util.module_from_spec(_HAND_MODELS_SPEC)
+assert _HAND_MODELS_SPEC is not None and _HAND_MODELS_SPEC.loader is not None
+_HAND_MODELS_SPEC.loader.exec_module(_HAND_MODELS)
+
+ALLEGRO_ACTUATOR_NAMES = _HAND_MODELS.ALLEGRO_ACTUATOR_NAMES
+ALLEGRO_CTRL_HIGH = _HAND_MODELS.ALLEGRO_CTRL_HIGH
+ALLEGRO_CTRL_LOW = _HAND_MODELS.ALLEGRO_CTRL_LOW
+ALLEGRO_CTRL_RANGE = _HAND_MODELS.ALLEGRO_CTRL_RANGE
+ALLEGRO_HOME = _HAND_MODELS.ALLEGRO_HOME
+CRAFT_ACTUATOR_NAMES = _HAND_MODELS.CRAFT_ACTUATOR_NAMES
+CRAFT_ACTUATED_JOINT_INDICES = _HAND_MODELS.CRAFT_ACTUATED_JOINT_INDICES
+CRAFT_CTRL_HIGH = _HAND_MODELS.CRAFT_CTRL_HIGH
+CRAFT_CTRL_LOW = _HAND_MODELS.CRAFT_CTRL_LOW
+CRAFT_CTRL_RANGE = _HAND_MODELS.CRAFT_CTRL_RANGE
+CRAFT_MAPPING_CTRL_HIGH = _HAND_MODELS.CRAFT_MAPPING_CTRL_HIGH
+CRAFT_MAPPING_CTRL_LOW = _HAND_MODELS.CRAFT_MAPPING_CTRL_LOW
+CRAFT_MAPPING_CTRL_RANGE = _HAND_MODELS.CRAFT_MAPPING_CTRL_RANGE
+SingleArmHand = _HAND_MODELS.SingleArmHand
+allegro_to_craft = _HAND_MODELS.allegro_to_craft
+compose_craft_hand_model = _HAND_MODELS.compose_craft_hand_model
+craft_joint_positions = _HAND_MODELS.craft_joint_positions
+craft_physical_targets = _HAND_MODELS.craft_physical_targets
+craft_to_allegro = _HAND_MODELS.craft_to_allegro
+hand_home = _HAND_MODELS.hand_home
 ALLEGRO_XML = (
     REPO_ROOT / "dexjoco/dexjoco/sim/envs/xmls/panda_allegro_copy.xml"
 )
@@ -252,3 +256,22 @@ def test_single_arm_hand_exposes_craft_through_allegro_policy_interface():
 
     hand.apply(data, ALLEGRO_CTRL_HIGH)
     np.testing.assert_allclose(data.ctrl[hand.ctrl_ids], CRAFT_MAPPING_CTRL_HIGH)
+
+
+def test_single_arm_hand_supports_direct_craft_targets():
+    model = compose_craft_hand_model(ARENA_XML)
+    data = mujoco.MjData(model)
+    hand = SingleArmHand(model, "craft")
+
+    direct_targets = CRAFT_CTRL_HIGH + 0.25
+    hand.apply_direct(data, direct_targets)
+    np.testing.assert_allclose(data.ctrl[hand.ctrl_ids], CRAFT_CTRL_HIGH)
+
+    hand.set_pose_direct(data, CRAFT_CTRL_LOW - 0.5)
+    np.testing.assert_allclose(data.ctrl[hand.ctrl_ids], CRAFT_CTRL_LOW)
+    np.testing.assert_allclose(data.qpos[hand.qpos_ids], craft_joint_positions(CRAFT_CTRL_LOW))
+
+
+def test_craft_physical_targets_rejects_wrong_shape():
+    with pytest.raises(ValueError):
+        craft_physical_targets(np.zeros(16))

@@ -331,6 +331,14 @@ def allegro_compatible_state(hand: HandType, hand_state: np.ndarray) -> np.ndarr
     return hand_state if hand == "allegro" else craft_to_allegro(hand_state)
 
 
+def craft_physical_targets(craft_targets: np.ndarray) -> np.ndarray:
+    """Clip direct CRAFT actuator commands to the physical CRAFT ranges."""
+    craft_targets = np.asarray(craft_targets, dtype=np.float64)
+    if craft_targets.shape != (15,):
+        raise ValueError(f"Expected 15 CRAFT targets, got shape {craft_targets.shape}.")
+    return np.clip(craft_targets, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
+
+
 class SingleArmHand:
     """Adapt a physical single-arm hand to DexJoCo's 16-value Allegro interface."""
 
@@ -366,15 +374,31 @@ class SingleArmHand:
         targets = hand_targets(self.hand, policy_targets)
         return np.clip(targets, self.ctrl_range[:, 0], self.ctrl_range[:, 1])
 
+    def direct_targets(self, craft_targets: np.ndarray) -> np.ndarray:
+        """Clip direct CRAFT actuator targets for a CRAFT hand."""
+        if self.hand != "craft":
+            raise ValueError("Direct CRAFT targets are only supported when hand='craft'.")
+        return craft_physical_targets(craft_targets)
+
     def apply(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
         """Write Allegro-compatible policy targets to the physical actuators."""
         data.ctrl[self.ctrl_ids] = self.physical_targets(policy_targets)
+
+    def apply_direct(self, data: mujoco.MjData, craft_targets: np.ndarray) -> None:
+        """Write direct CRAFT actuator targets to the physical actuators."""
+        data.ctrl[self.ctrl_ids] = self.direct_targets(craft_targets)
 
     def set_pose(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
         """Set matching physical joint positions and actuator targets immediately."""
         targets = self.physical_targets(policy_targets)
         positions = targets if self.hand == "allegro" else craft_joint_positions(targets)
         data.qpos[self.qpos_ids] = positions
+        data.ctrl[self.ctrl_ids] = targets
+
+    def set_pose_direct(self, data: mujoco.MjData, craft_targets: np.ndarray) -> None:
+        """Set CRAFT joint positions and actuator targets from direct CRAFT commands."""
+        targets = self.direct_targets(craft_targets)
+        data.qpos[self.qpos_ids] = craft_joint_positions(targets)
         data.ctrl[self.ctrl_ids] = targets
 
     def reset(self, data: mujoco.MjData) -> None:
