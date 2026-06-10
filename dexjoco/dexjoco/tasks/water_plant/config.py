@@ -53,6 +53,7 @@ class TaskConfig(TaskConfigBase):
             "hamer_craft_calibration_file": kwargs.pop("hamer_craft_calibration_file", None),
             "hamer_craft_smoothing_alpha": kwargs.pop("hamer_craft_smoothing_alpha", 0.5),
             "hamer_visualize_joints": kwargs.pop("hamer_visualize_joints", False),
+            "hamer_auto_enable": kwargs.pop("hamer_auto_enable", False),
         }
         env = PandaWaterPlantGymEnv(
             render_mode=render_mode,
@@ -87,6 +88,7 @@ class TaskConfig(TaskConfigBase):
                     craft_calibration_file=hamer_kwargs["hamer_craft_calibration_file"],
                     craft_smoothing_alpha=hamer_kwargs["hamer_craft_smoothing_alpha"],
                     visualize_joints=hamer_kwargs["hamer_visualize_joints"],
+                    auto_enable=hamer_kwargs["hamer_auto_enable"],
                 )
                 env = SingleArmHamerTeleopWrapper(env, teleop)
             else:

@@ -409,9 +409,13 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --exp_name water_plant \
   --hand craft \
   --teleop_source hamer \
+  --render_mode rgb_array \
+  --show_sim_cameras=False \
   --hamer_camera video \
   --hamer_video_path /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/robosuite/data/Arm-Teleop-Me.mp4 \
-  --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop
+  --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
+  --hamer-auto-enable \
+  --save-failures
 ```
 
 For a live camera, switch `--hamer_camera` to `realsense` or `logitech` and

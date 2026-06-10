@@ -35,6 +35,7 @@ class HamerTeleopConfig:
     craft_calibration_file: Optional[Union[str, Path]] = None
     craft_smoothing_alpha: float = 0.5
     visualize_joints: bool = False
+    auto_enable: bool = False
 
 
 class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
@@ -43,7 +44,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
     def __init__(self, env, config: HamerTeleopConfig):
         super().__init__(env)
         self.config = config
-        self.intervened = False
+        self.intervened = bool(config.auto_enable)
         self.reset_trigger = False
         self._key_callback_window = None
         self._camera = None
@@ -300,7 +301,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         self._ensure_key_callback()
-        self.intervened = False
+        self.intervened = bool(self.config.auto_enable)
         self.reset_trigger = False
         self._teleop_start_measurement = None
         self._teleop_start_world = None

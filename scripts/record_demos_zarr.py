@@ -39,6 +39,12 @@ flags.DEFINE_integer(
 )
 flags.DEFINE_string("out_dir", "./", "Output base directory for zarr and videos")
 flags.DEFINE_integer("video_fps", 30, "FPS for saved MP4 videos")
+flags.DEFINE_bool(
+    "save_failures",
+    False,
+    "Also save failed episodes as replay.zarr plus MP4 videos.",
+)
+flags.DEFINE_alias("save-failures", "save_failures")
 flags.DEFINE_float(
     "data_fps",
     30,
@@ -100,6 +106,12 @@ flags.DEFINE_float("hamer_pose_scale", 1.5, "Translation scale for HaMeR wrist m
 flags.DEFINE_string("hamer_craft_calibration_file", None, "Optional HaMeR-to-CRAFT calibration file.")
 flags.DEFINE_float("hamer_craft_smoothing_alpha", 0.5, "Smoothing factor for HaMeR-to-CRAFT mapping.")
 flags.DEFINE_bool("hamer_visualize_joints", False, "Overlay HaMeR joints in the source preview.")
+flags.DEFINE_bool(
+    "hamer_auto_enable",
+    False,
+    "Start HaMeR teleoperation enabled instead of waiting for the MuJoCo viewer ';' key.",
+)
+flags.DEFINE_alias("hamer-auto-enable", "hamer_auto_enable")
 
 
 def _ensure_base_outdir(base: str) -> Path:
@@ -311,12 +323,17 @@ def _flatten_action_for_storage(action) -> np.ndarray:
 
 
 def _write_demo_zarr_and_videos(
-    trajectory, exp_name: str, success_index: int, base_out: Path, video_fps: int
+    trajectory,
+    exp_name: str,
+    episode_index: int,
+    base_out: Path,
+    video_fps: int,
+    episode_label: str = "demo",
 ):
     """Save a single demo trajectory to a zarr group and MP4 camera captures.
 
     Structure created:
-      <base_out>/<exp_name>_demo_<index>_<timestamp>/
+      <base_out>/<exp_name>_<episode_label>_<index>_<timestamp>/
          replay.zarr/
          videos/<cam_key>.mp4
 
@@ -328,7 +345,7 @@ def _write_demo_zarr_and_videos(
       - any small consistent low-dim fields
     """
     timestamp = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S_%f")
-    demo_dir = base_out / f"{exp_name}_demo_{success_index}_{timestamp}"
+    demo_dir = base_out / f"{exp_name}_{episode_label}_{episode_index}_{timestamp}"
     demo_dir.mkdir(parents=True, exist_ok=True)
 
     # Prepare episode-level low-dim arrays and cameras
@@ -491,6 +508,7 @@ def main(_argv):
             env_extra_kwargs["hamer_craft_calibration_file"] = FLAGS.hamer_craft_calibration_file
             env_extra_kwargs["hamer_craft_smoothing_alpha"] = FLAGS.hamer_craft_smoothing_alpha
             env_extra_kwargs["hamer_visualize_joints"] = FLAGS.hamer_visualize_joints
+            env_extra_kwargs["hamer_auto_enable"] = FLAGS.hamer_auto_enable
 
     env = config.get_environment(
         render_mode=FLAGS.render_mode,
@@ -504,6 +522,7 @@ def main(_argv):
     base_out = _ensure_base_outdir(FLAGS.out_dir)
     saved_demo_dirs = []
     success_count = 0
+    failure_count = 0
     success_needed = FLAGS.successes_needed
 
     pbar = tqdm(total=success_needed)
@@ -587,6 +606,19 @@ def main(_argv):
                 trajectory = []
                 returns = 0.0
             else:
+                if FLAGS.save_failures:
+                    failure_count += 1
+                    demo_dir = _write_demo_zarr_and_videos(
+                        trajectory,
+                        task_id,
+                        failure_count,
+                        base_out,
+                        FLAGS.video_fps,
+                        episode_label="failure",
+                    )
+                    saved_demo_dirs.append(demo_dir)
+                    print(f"[Saved] failure #{failure_count} -> {demo_dir}")
+
                 trajectory = []
                 returns = 0.0
 
