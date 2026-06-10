@@ -146,11 +146,14 @@ CRAFT_MOUNT_POS = np.asarray((-0.01324133, -0.01188763, -0.05111532))
 CRAFT_MOUNT_QUAT = np.asarray(
     (0.50200836, -0.49846561, -0.49800248, 0.50151089)
 )
+CRAFT_NON_THUMB_CENTER_OFFSET = 0.01410625
 CRAFT_DIGIT_OFFSETS = {
-    "index1": (-0.028115, 0.0, -0.002555),
-    "middle1": (-0.000132, 0.0, 0.005007),
-    "ring1": (0.028247, 0.0, -0.002452),
-    "pinky1": (0.056425, 0.0, -0.009911),
+    # Preserve the fitted group center and depth alignment while retaining
+    # CRAFT's original close non-thumb finger spacing.
+    "index1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002555),
+    "middle1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, 0.005007),
+    "ring1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002452),
+    "pinky1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.009911),
     "thumbmcp": (-0.033758, 0.014369, -0.027598),
 }
 CRAFT_DIGIT_QUATS = {

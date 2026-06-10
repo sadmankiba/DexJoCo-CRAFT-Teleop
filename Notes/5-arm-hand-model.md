@@ -396,17 +396,20 @@ The composed model therefore uses an Allegro-palm / CRAFT-finger hybrid:
   are omitted.
 - A solved rigid mount transform aligns CRAFT's finger-length and
   finger-spread axes with the neutral Allegro hand.
-- Small per-digit offsets align index, middle, and ring with their Allegro
-  counterparts. Pinky is placed one finger spacing beyond ring.
+- The four non-thumb fingers retain CRAFT's original close spacing of about
+  `21 mm` between neighboring roots. A shared offset keeps the group centered
+  on the fitted hybrid mount, while per-finger depth offsets preserve the
+  natural finger-length profile. This reduces the index-to-pinky root span
+  from about `148 mm` in the earlier Allegro-matched layout to about `63 mm`.
 - The CRAFT thumb receives an additional rigid transform to align its neutral
   link centers with the Allegro thumb.
 - Contact exclusions between the retained Allegro palm and CRAFT moving links
   prevent the hybrid interface from blocking finger motion.
 
-The mount transform was fitted from corresponding neutral-pose mesh centers.
-After fitting, corresponding index, middle, ring, and thumb link centers are
-about `0.83 cm` apart on average, with a maximum difference of about
-`1.63 cm`. Exact mesh overlap is impossible because the two hands have
+The mount transform was initially fitted from corresponding neutral-pose mesh
+centers. The non-thumb fingers are intentionally closer than their Allegro
+counterparts because CRAFT fingers are thinner and benefit from a denser
+grasping surface. Exact mesh overlap is impossible because the two hands have
 different link lengths, finger widths, and thumb construction.
 
 The resulting mount preserves the original Allegro palm footprint and places

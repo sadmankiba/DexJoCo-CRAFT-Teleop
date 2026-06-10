@@ -180,6 +180,21 @@ def test_composed_craft_thumb_matches_allegro_axes_and_pivot_spacing():
         )
 
 
+def test_composed_craft_non_thumb_fingers_keep_original_close_spacing():
+    craft_model = compose_craft_hand_model(ARENA_XML)
+    craft_data = mujoco.MjData(craft_model)
+    mujoco.mj_forward(craft_model, craft_data)
+    joint_ids = [
+        craft_model.joint(f"craft_{name}_1").id
+        for name in ("index", "middle", "ring", "pinky")
+    ]
+    anchors = craft_data.xanchor[joint_ids]
+
+    neighbor_spacing = np.linalg.norm(np.diff(anchors, axis=0), axis=1)
+    np.testing.assert_allclose(neighbor_spacing, 0.0211, atol=0.0001)
+    assert np.linalg.norm(anchors[-1] - anchors[0]) < 0.064
+
+
 def test_conversions_clip_values_outside_source_ranges():
     np.testing.assert_allclose(
         allegro_to_craft(ALLEGRO_CTRL_LOW - 1), CRAFT_MAPPING_CTRL_LOW
