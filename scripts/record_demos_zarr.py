@@ -40,6 +40,17 @@ flags.DEFINE_integer(
 flags.DEFINE_string("out_dir", "./", "Output base directory for zarr and videos")
 flags.DEFINE_integer("video_fps", 30, "FPS for saved MP4 videos")
 flags.DEFINE_bool(
+    "side_by_side",
+    False,
+    "For HaMeR teleop, also save videos/hamer_side_by_side.mp4 with HaMeR joints beside simulation.",
+)
+flags.DEFINE_alias("side-by-side", "side_by_side")
+flags.DEFINE_integer(
+    "side_by_side_height",
+    0,
+    "Height for --side-by-side output; 0 uses the smaller input/simulation frame height.",
+)
+flags.DEFINE_bool(
     "save_failures",
     False,
     "Also save failed episodes as replay.zarr plus MP4 videos.",
@@ -201,6 +212,40 @@ def _safe_squeeze_image(img: np.ndarray) -> np.ndarray:
     # We assume observations are RGB (common in sim). If you know they are
     # BGR, flip channels where needed before writing with Mp4VideoWriter.
     return arr
+
+
+def _pad_to_even(frame: np.ndarray) -> np.ndarray:
+    height, width = frame.shape[:2]
+    padded_height = height + (height % 2)
+    padded_width = width + (width % 2)
+    if padded_height == height and padded_width == width:
+        return frame
+    padded = np.zeros((padded_height, padded_width, frame.shape[2]), dtype=frame.dtype)
+    padded[:height, :width] = frame
+    return padded
+
+
+def _side_by_side_sim_camera(camera_keys):
+    for key in ("front", "random_camera", "base"):
+        if key in camera_keys:
+            return key
+    for key in camera_keys:
+        if key not in ("wrist", "wrist_left", "wrist_right"):
+            return key
+    return camera_keys[0] if camera_keys else None
+
+
+def _make_hamer_side_by_side_frame(hamer_frame_bgr, sim_frame_rgb, output_height: int):
+    from live_hamer_utils import side_by_side_frames
+
+    left_bgr = _safe_squeeze_image(hamer_frame_bgr)
+    right_rgb = _safe_squeeze_image(sim_frame_rgb)
+    if left_bgr is None or right_rgb is None:
+        return None
+
+    left_rgb = cv2.cvtColor(left_bgr, cv2.COLOR_BGR2RGB)
+    height = output_height if output_height > 0 else min(left_rgb.shape[0], right_rgb.shape[0])
+    return _pad_to_even(side_by_side_frames(left_rgb, right_rgb, height=height))
 
 
 def _to_bgr_image(image: np.ndarray) -> np.ndarray:
@@ -377,6 +422,8 @@ def _write_demo_zarr_and_videos(
     base_out: Path,
     video_fps: int,
     episode_label: str = "demo",
+    save_side_by_side: bool = False,
+    side_by_side_height: int = 0,
 ):
     """Save a single demo trajectory to a zarr group and MP4 camera captures.
 
@@ -505,6 +552,43 @@ def _write_demo_zarr_and_videos(
         video_writer.stop()
         print(f"[Saved video] {out_path}")
 
+    if save_side_by_side:
+        sim_camera_key = _side_by_side_sim_camera(camera_keys)
+        side_frames = []
+        if sim_camera_key is not None:
+            for step in trajectory:
+                info = step.get("infos") or step.get("info") or {}
+                obs = step.get("observations", {})
+                hamer_frame = info.get("hamer_annotated_frame") if isinstance(info, dict) else None
+                sim_frame = obs.get(sim_camera_key) if isinstance(obs, dict) else None
+                if hamer_frame is None or sim_frame is None:
+                    continue
+                side_frame = _make_hamer_side_by_side_frame(
+                    hamer_frame,
+                    sim_frame,
+                    side_by_side_height,
+                )
+                if side_frame is not None:
+                    side_frames.append(side_frame)
+
+        if side_frames:
+            video_writer = Mp4VideoWriter.create_h264(
+                fps=video_fps,
+                codec="h264",
+                input_pix_fmt="rgb24",
+                crf=21,
+                thread_type="FRAME",
+                thread_count=2,
+            )
+            out_path = str(videos_dir / "hamer_side_by_side.mp4")
+            video_writer.start(out_path)
+            for frame in side_frames:
+                video_writer.write_frame(frame)
+            video_writer.stop()
+            print(f"[Saved video] {out_path}")
+        else:
+            print("[Side-by-side] No HaMeR annotated frames found; skipping side-by-side video.")
+
     if FLAGS.save_depth:
         depth_per_camera = {k: [] for k in camera_keys}
         for step in trajectory:
@@ -574,6 +658,8 @@ def main(_argv):
             env_extra_kwargs["hamer_visualize_joints"] = FLAGS.hamer_visualize_joints
             env_extra_kwargs["hamer_auto_enable"] = FLAGS.hamer_auto_enable
             env_extra_kwargs["hamer_debug_log_interval"] = FLAGS.hamer_debug_log_interval
+            env_extra_kwargs["hamer_record_visuals"] = FLAGS.side_by_side
+    save_hamer_side_by_side = FLAGS.side_by_side and task_id == "water_plant" and FLAGS.teleop_source == "hamer"
 
     env = config.get_environment(
         render_mode=FLAGS.render_mode,
@@ -658,10 +744,22 @@ def main(_argv):
             continue
 
         if done:
+            teleop_exhausted = bool(info.get("teleop_exhausted", False))
+            stop_after_video_episode = (
+                task_id == "water_plant"
+                and FLAGS.teleop_source == "hamer"
+                and FLAGS.hamer_camera == "video"
+            )
             if info.get("succeed", False):
                 success_count += 1
                 demo_dir = _write_demo_zarr_and_videos(
-                    trajectory, task_id, success_count, base_out, FLAGS.video_fps
+                    trajectory,
+                    task_id,
+                    success_count,
+                    base_out,
+                    FLAGS.video_fps,
+                    save_side_by_side=save_hamer_side_by_side,
+                    side_by_side_height=FLAGS.side_by_side_height,
                 )
                 saved_demo_dirs.append(demo_dir)
                 print(f"[Saved] success #{success_count} -> {demo_dir}")
@@ -680,12 +778,22 @@ def main(_argv):
                         base_out,
                         FLAGS.video_fps,
                         episode_label="failure",
+                        save_side_by_side=save_hamer_side_by_side,
+                        side_by_side_height=FLAGS.side_by_side_height,
                     )
                     saved_demo_dirs.append(demo_dir)
                     print(f"[Saved] failure #{failure_count} -> {demo_dir}")
 
                 trajectory = []
                 returns = 0.0
+
+            if teleop_exhausted or stop_after_video_episode:
+                reason = info.get("teleop_exhausted_reason", "teleop_source_finished")
+                if teleop_exhausted:
+                    print(f"[Teleop] Source exhausted ({reason}); stopping collection.")
+                else:
+                    print("[Teleop] HaMeR video episode finished; stopping collection.")
+                break
 
             obs, info = env.reset()
 

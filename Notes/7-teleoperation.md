@@ -415,6 +415,7 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --hamer_video_path /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/robosuite/data/Arm-Teleop-Me.mp4 \
   --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
   --hamer-auto-enable \
+  --side-by-side \
   --save-failures
 ```
 
@@ -436,6 +437,13 @@ robot. The wrapper also holds the starting wrist orientation by default because
 HaMeR's global wrist orientation is camera-frame-relative and can destabilize
 the DexJoCo end-effector target. To inspect the mapping during a short run, add
 `--hamer_debug_log_interval 10 --hamer_max_frames 60 --max_steps 60`.
+
+With `--side-by-side`, each saved HaMeR episode also writes
+`videos/hamer_side_by_side.mp4`, placing the HaMeR joint visualization from the
+input video on the left and the simulation camera on the right. For
+`--hamer_camera video`, the collection loop treats one input video as one
+teleoperation attempt and stops after that terminal episode instead of resetting
+to collect a second demo from the same video.
 
 For a live camera, switch `--hamer_camera` to `realsense` or `logitech` and
 pass the corresponding device settings. The wrapper uses the first detected

@@ -56,6 +56,7 @@ class HamerTeleopConfig:
     visualize_joints: bool = False
     auto_enable: bool = False
     debug_log_interval: int = 0
+    record_visuals: bool = False
 
 
 class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
@@ -81,6 +82,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self._setup_hamer_models = None
         self._current_measurement = None
         self._current_annotated_frame = None
+        self._source_exhausted = False
         self._teleop_start_measurement = None
         self._ee_start = None
         self._hamer_start_rot = None
@@ -215,12 +217,15 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             self.reset_trigger = True
 
     def _read_measurement(self):
+        self._current_annotated_frame = None
         if self._camera is None:
             return None
 
         frame = self._camera.read_latest()
         if frame is None:
+            self._source_exhausted = bool(getattr(self._camera, "finished", False))
             return None
+        self._source_exhausted = False
 
         img_cv2, bboxes, is_right, hand_keypoints = self._right_hand_bboxes_from_vitpose(
             self._vitpose,
@@ -229,12 +234,17 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             score_thr=self.config.score_thr,
         )
         if not bboxes:
-            self._current_annotated_frame = self._annotate_hamer_joints(
-                img_cv2, [], hand_keypoints, bboxes, status="No hand detected"
-            )
+            if self.config.record_visuals:
+                self._current_annotated_frame = self._annotate_hamer_joints(
+                    img_cv2, [], hand_keypoints, bboxes, status="No hand detected"
+                )
             return None
 
-        collect_joints = self.config.position_mode == "wrist_joint" or self.config.visualize_joints
+        collect_joints = (
+            self.config.position_mode == "wrist_joint"
+            or self.config.visualize_joints
+            or self.config.record_visuals
+        )
         hamer_results, _ = self._run_hamer_on_boxes(
             self._model,
             self._model_cfg,
@@ -246,16 +256,18 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             collect_joints=collect_joints,
         )
         if not hamer_results:
-            self._current_annotated_frame = self._annotate_hamer_joints(
-                img_cv2, [], hand_keypoints, bboxes, status="No HaMeR result"
-            )
+            if self.config.record_visuals:
+                self._current_annotated_frame = self._annotate_hamer_joints(
+                    img_cv2, [], hand_keypoints, bboxes, status="No HaMeR result"
+                )
             return None
 
         index = self._select_hand_index(bboxes)
         result = hamer_results[index]
-        self._current_annotated_frame = self._annotate_hamer_joints(
-            img_cv2, hamer_results, hand_keypoints, bboxes
-        )
+        if self.config.record_visuals:
+            self._current_annotated_frame = self._annotate_hamer_joints(
+                img_cv2, hamer_results, hand_keypoints, bboxes
+            )
         craft_values = self._adapter.hamer_result_to_craft_values(result)
         return {
             "position": np.asarray(result["cam_t"], dtype=np.float64),
@@ -389,6 +401,13 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         obs, rew, done, truncated, info = self.env.step(teleop_action)
         info = dict(info)
         info["intervene_action"] = teleop_action
+        if self.config.record_visuals and self._current_annotated_frame is not None:
+            info["hamer_annotated_frame"] = self._current_annotated_frame.copy()
+        if self._source_exhausted:
+            done = True
+            truncated = True
+            info["teleop_exhausted"] = True
+            info["teleop_exhausted_reason"] = "hamer_source_finished"
         if self.reset_trigger:
             info["manual_reset"] = True
             self.reset_trigger = False
@@ -401,6 +420,8 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self.reset_trigger = False
         self._reset_teleop_calibration()
         self._current_measurement = None
+        self._current_annotated_frame = None
+        self._source_exhausted = False
         self._step_count = 0
         return obs, info
 

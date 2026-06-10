@@ -60,6 +60,7 @@ class TaskConfig(TaskConfigBase):
             "hamer_visualize_joints": kwargs.pop("hamer_visualize_joints", False),
             "hamer_auto_enable": kwargs.pop("hamer_auto_enable", False),
             "hamer_debug_log_interval": kwargs.pop("hamer_debug_log_interval", 0),
+            "hamer_record_visuals": kwargs.pop("hamer_record_visuals", False),
         }
         env = PandaWaterPlantGymEnv(
             render_mode=render_mode,
@@ -101,6 +102,7 @@ class TaskConfig(TaskConfigBase):
                     visualize_joints=hamer_kwargs["hamer_visualize_joints"],
                     auto_enable=hamer_kwargs["hamer_auto_enable"],
                     debug_log_interval=hamer_kwargs["hamer_debug_log_interval"],
+                    record_visuals=hamer_kwargs["hamer_record_visuals"],
                 )
                 env = SingleArmHamerTeleopWrapper(env, teleop)
             else:
