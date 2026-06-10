@@ -48,12 +48,18 @@ class TaskConfig(TaskConfigBase):
             "hamer_batch_size": kwargs.pop("hamer_batch_size", 8),
             "hamer_selection": kwargs.pop("hamer_selection", "largest_area"),
             "hamer_position_mode": kwargs.pop("hamer_position_mode", "cam_t"),
-            "hamer_orientation_mode": kwargs.pop("hamer_orientation_mode", "global_orient"),
-            "hamer_pose_scale": kwargs.pop("hamer_pose_scale", 1.5),
+            "hamer_orientation_mode": kwargs.pop("hamer_orientation_mode", "none"),
+            "hamer_pose_scale": kwargs.pop("hamer_pose_scale", (1.5, 1.8, 0.03)),
+            "hamer_axes": kwargs.pop("hamer_axes", (0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0)),
+            "hamer_workspace_delta_low": kwargs.pop("hamer_workspace_delta_low", (-0.25, -0.25, -0.20)),
+            "hamer_workspace_delta_high": kwargs.pop("hamer_workspace_delta_high", (0.25, 0.25, 0.25)),
+            "hamer_filter_alpha": kwargs.pop("hamer_filter_alpha", 0.35),
+            "hamer_filter_max_step": kwargs.pop("hamer_filter_max_step", 0.04),
             "hamer_craft_calibration_file": kwargs.pop("hamer_craft_calibration_file", None),
             "hamer_craft_smoothing_alpha": kwargs.pop("hamer_craft_smoothing_alpha", 0.5),
             "hamer_visualize_joints": kwargs.pop("hamer_visualize_joints", False),
             "hamer_auto_enable": kwargs.pop("hamer_auto_enable", False),
+            "hamer_debug_log_interval": kwargs.pop("hamer_debug_log_interval", 0),
         }
         env = PandaWaterPlantGymEnv(
             render_mode=render_mode,
@@ -85,10 +91,16 @@ class TaskConfig(TaskConfigBase):
                     position_mode=hamer_kwargs["hamer_position_mode"],
                     orientation_mode=hamer_kwargs["hamer_orientation_mode"],
                     pose_scale=hamer_kwargs["hamer_pose_scale"],
+                    axes=hamer_kwargs["hamer_axes"],
+                    workspace_delta_low=hamer_kwargs["hamer_workspace_delta_low"],
+                    workspace_delta_high=hamer_kwargs["hamer_workspace_delta_high"],
+                    filter_alpha=hamer_kwargs["hamer_filter_alpha"],
+                    filter_max_step=hamer_kwargs["hamer_filter_max_step"],
                     craft_calibration_file=hamer_kwargs["hamer_craft_calibration_file"],
                     craft_smoothing_alpha=hamer_kwargs["hamer_craft_smoothing_alpha"],
                     visualize_joints=hamer_kwargs["hamer_visualize_joints"],
                     auto_enable=hamer_kwargs["hamer_auto_enable"],
+                    debug_log_interval=hamer_kwargs["hamer_debug_log_interval"],
                 )
                 env = SingleArmHamerTeleopWrapper(env, teleop)
             else:

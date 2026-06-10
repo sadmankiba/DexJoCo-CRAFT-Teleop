@@ -102,7 +102,43 @@ flags.DEFINE_string("hamer_video_path", None, "Input video for HaMeR teleop when
 flags.DEFINE_integer("hamer_video_start_frame", 0, "First frame to read from the HaMeR input video.")
 flags.DEFINE_integer("hamer_max_frames", 0, "Optional HaMeR frame limit; 0 means unlimited.")
 flags.DEFINE_float("hamer_image_scale", 1.0, "Scale factor applied before HaMeR detection.")
-flags.DEFINE_float("hamer_pose_scale", 1.5, "Translation scale for HaMeR wrist motion.")
+flags.DEFINE_float(
+    "hamer_pose_scale",
+    None,
+    "Legacy uniform translation scale for HaMeR wrist motion; overrides --hamer_position_scale when set.",
+)
+flags.DEFINE_list(
+    "hamer_position_scale",
+    "1.5,1.8,0.03",
+    "Per-axis HaMeR camera-space scale before axis mapping. Defaults match robosuite HaMeR video teleop.",
+)
+flags.DEFINE_list(
+    "hamer_axes",
+    "0,0,-1,1,0,0,0,-1,0",
+    "Flattened 3x3 matrix mapping scaled HaMeR camera-space deltas into robot/world deltas.",
+)
+flags.DEFINE_list(
+    "hamer_workspace_delta_low",
+    "-0.25,-0.25,-0.20",
+    "Minimum robot/world delta from the teleop start pose.",
+)
+flags.DEFINE_list(
+    "hamer_workspace_delta_high",
+    "0.25,0.25,0.25",
+    "Maximum robot/world delta from the teleop start pose.",
+)
+flags.DEFINE_float("hamer_filter_alpha", 0.35, "EMA smoothing alpha for HaMeR target position.")
+flags.DEFINE_float(
+    "hamer_filter_max_step",
+    0.04,
+    "Maximum per-step movement of the filtered HaMeR target position; <=0 disables step limiting.",
+)
+flags.DEFINE_enum(
+    "hamer_orientation_mode",
+    "none",
+    ["none", "global_orient"],
+    "Whether to use HaMeR wrist orientation. The default holds the initial robot wrist orientation.",
+)
 flags.DEFINE_string("hamer_craft_calibration_file", None, "Optional HaMeR-to-CRAFT calibration file.")
 flags.DEFINE_float("hamer_craft_smoothing_alpha", 0.5, "Smoothing factor for HaMeR-to-CRAFT mapping.")
 flags.DEFINE_bool("hamer_visualize_joints", False, "Overlay HaMeR joints in the source preview.")
@@ -112,6 +148,18 @@ flags.DEFINE_bool(
     "Start HaMeR teleoperation enabled instead of waiting for the MuJoCo viewer ';' key.",
 )
 flags.DEFINE_alias("hamer-auto-enable", "hamer_auto_enable")
+flags.DEFINE_integer(
+    "hamer_debug_log_interval",
+    0,
+    "Print HaMeR cam_t, mapped delta, and target position every N sim steps; 0 disables logging.",
+)
+
+
+def _parse_float_vector(values, expected_size: int, flag_name: str):
+    arr = np.asarray([float(v) for v in values], dtype=np.float64)
+    if arr.size != expected_size:
+        raise ValueError(f"--{flag_name} expects {expected_size} values, got {arr.size}: {values}")
+    return tuple(float(v) for v in arr)
 
 
 def _ensure_base_outdir(base: str) -> Path:
@@ -504,11 +552,28 @@ def main(_argv):
             env_extra_kwargs["hamer_video_start_frame"] = FLAGS.hamer_video_start_frame
             env_extra_kwargs["hamer_max_frames"] = FLAGS.hamer_max_frames or None
             env_extra_kwargs["hamer_image_scale"] = FLAGS.hamer_image_scale
-            env_extra_kwargs["hamer_pose_scale"] = FLAGS.hamer_pose_scale
+            env_extra_kwargs["hamer_pose_scale"] = (
+                FLAGS.hamer_pose_scale
+                if FLAGS.hamer_pose_scale is not None
+                else _parse_float_vector(FLAGS.hamer_position_scale, 3, "hamer_position_scale")
+            )
+            env_extra_kwargs["hamer_axes"] = _parse_float_vector(FLAGS.hamer_axes, 9, "hamer_axes")
+            env_extra_kwargs["hamer_workspace_delta_low"] = _parse_float_vector(
+                FLAGS.hamer_workspace_delta_low, 3, "hamer_workspace_delta_low"
+            )
+            env_extra_kwargs["hamer_workspace_delta_high"] = _parse_float_vector(
+                FLAGS.hamer_workspace_delta_high, 3, "hamer_workspace_delta_high"
+            )
+            env_extra_kwargs["hamer_filter_alpha"] = FLAGS.hamer_filter_alpha
+            env_extra_kwargs["hamer_filter_max_step"] = (
+                FLAGS.hamer_filter_max_step if FLAGS.hamer_filter_max_step > 0 else None
+            )
+            env_extra_kwargs["hamer_orientation_mode"] = FLAGS.hamer_orientation_mode
             env_extra_kwargs["hamer_craft_calibration_file"] = FLAGS.hamer_craft_calibration_file
             env_extra_kwargs["hamer_craft_smoothing_alpha"] = FLAGS.hamer_craft_smoothing_alpha
             env_extra_kwargs["hamer_visualize_joints"] = FLAGS.hamer_visualize_joints
             env_extra_kwargs["hamer_auto_enable"] = FLAGS.hamer_auto_enable
+            env_extra_kwargs["hamer_debug_log_interval"] = FLAGS.hamer_debug_log_interval
 
     env = config.get_environment(
         render_mode=FLAGS.render_mode,

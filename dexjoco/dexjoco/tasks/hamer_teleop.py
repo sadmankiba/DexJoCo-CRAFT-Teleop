@@ -4,13 +4,27 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Union
+from typing import Optional, Sequence, Union
 
 import gymnasium as gym
 import numpy as np
 from scipy.spatial.transform import Rotation as R
 
 _HAMER_REPO = Path(__file__).resolve().parents[5] / "hand-hamer-vision-teleop"
+_DEFAULT_HAMER_AXES = (
+    0.0,
+    0.0,
+    -1.0,
+    1.0,
+    0.0,
+    0.0,
+    0.0,
+    -1.0,
+    0.0,
+)
+_DEFAULT_HAMER_POSITION_SCALE = (1.5, 1.8, 0.03)
+_DEFAULT_WORKSPACE_DELTA_LOW = (-0.25, -0.25, -0.20)
+_DEFAULT_WORKSPACE_DELTA_HIGH = (0.25, 0.25, 0.25)
 
 
 @dataclass(frozen=True)
@@ -30,12 +44,18 @@ class HamerTeleopConfig:
     batch_size: int = 8
     selection: str = "largest_area"
     position_mode: str = "cam_t"
-    orientation_mode: str = "global_orient"
-    pose_scale: float = 1.5
+    orientation_mode: str = "none"
+    pose_scale: Union[float, Sequence[float]] = _DEFAULT_HAMER_POSITION_SCALE
+    axes: Sequence[float] = _DEFAULT_HAMER_AXES
+    workspace_delta_low: Optional[Sequence[float]] = _DEFAULT_WORKSPACE_DELTA_LOW
+    workspace_delta_high: Optional[Sequence[float]] = _DEFAULT_WORKSPACE_DELTA_HIGH
+    filter_alpha: float = 0.35
+    filter_max_step: Optional[float] = 0.04
     craft_calibration_file: Optional[Union[str, Path]] = None
     craft_smoothing_alpha: float = 0.5
     visualize_joints: bool = False
     auto_enable: bool = False
+    debug_log_interval: int = 0
 
 
 class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
@@ -62,13 +82,40 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self._current_measurement = None
         self._current_annotated_frame = None
         self._teleop_start_measurement = None
-        self._teleop_start_world = None
         self._ee_start = None
+        self._hamer_start_rot = None
+        self._filtered_target_pos = None
+        self._step_count = 0
+
+        self._position_scale = self._as_vec3(config.pose_scale, "pose_scale")
+        self._axes = np.asarray(config.axes, dtype=np.float64).reshape(3, 3)
+        self._workspace_delta_low = self._optional_vec3(config.workspace_delta_low)
+        self._workspace_delta_high = self._optional_vec3(config.workspace_delta_high)
 
         self._ensure_hamer_imports()
         self._ensure_models_loaded()
         self._start_camera()
         self._ensure_key_callback()
+
+    def _as_vec3(self, value, name: str) -> np.ndarray:
+        arr = np.asarray(value, dtype=np.float64)
+        if arr.ndim == 0:
+            return np.repeat(float(arr), 3)
+        arr = arr.reshape(-1)
+        if arr.size != 3:
+            raise ValueError(f"{name} must be a scalar or 3-vector, got {value!r}.")
+        return arr
+
+    def _optional_vec3(self, value) -> Optional[np.ndarray]:
+        if value is None:
+            return None
+        return self._as_vec3(value, "optional vector")
+
+    def _reset_teleop_calibration(self):
+        self._teleop_start_measurement = None
+        self._ee_start = None
+        self._hamer_start_rot = None
+        self._filtered_target_pos = None
 
     def _ensure_hamer_imports(self):
         root = Path(self.config.hamer_root).expanduser() if self.config.hamer_root else _HAMER_REPO
@@ -159,13 +206,9 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             if self.intervened:
                 print(f"HaMeR teleoperation will be enabled in 2.0s...")
                 time.sleep(2.0)
-                self._teleop_start_measurement = None
-                self._teleop_start_world = None
-                self._ee_start = None
+                self._reset_teleop_calibration()
             else:
-                self._teleop_start_measurement = None
-                self._teleop_start_world = None
-                self._ee_start = None
+                self._reset_teleop_calibration()
             print(f"HaMeR teleoperation {'enabled' if self.intervened else 'disabled'}.")
 
         if action == glfw.PRESS and key == glfw.KEY_R:
@@ -234,16 +277,17 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             areas.append((x2 - x1) * (y2 - y1))
         return int(np.argmax(areas))
 
-    def _measurement_to_transform(self, measurement):
-        position = np.asarray(measurement["position"], dtype=np.float64)
+    def _orientation_matrix(self, measurement):
         orientation = measurement.get("orientation")
-        transform = np.eye(4, dtype=np.float64)
-        transform[:3, 3] = position
-        if orientation is not None and self.config.orientation_mode != "none":
-            orientation = np.asarray(orientation, dtype=np.float64).reshape(-1)
-            if orientation.size == 3:
-                transform[:3, :3] = R.from_rotvec(orientation).as_matrix()
-        return transform
+        if orientation is None:
+            return None
+        orientation = np.asarray(orientation, dtype=np.float64)
+        if orientation.shape == (3, 3):
+            return orientation
+        orientation = orientation.reshape(-1)
+        if orientation.size == 3:
+            return R.from_rotvec(orientation).as_matrix()
+        return None
 
     def _quaternion_from_matrix(self, matrix):
         quat_xyzw = R.from_matrix(matrix).as_quat()
@@ -253,21 +297,72 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         ee_pose = self.env.get_end_effector_pose_matrix()
         return np.concatenate([ee_pose[:3, 3], self._quaternion_from_matrix(ee_pose[:3, :3])], axis=0)
 
+    def _filter_target_position(self, target_pos: np.ndarray) -> np.ndarray:
+        if self._filtered_target_pos is None:
+            self._filtered_target_pos = target_pos.copy()
+            return target_pos
+
+        alpha = float(self.config.filter_alpha)
+        if not 0.0 < alpha <= 1.0:
+            raise ValueError(f"filter_alpha must be in (0, 1], got {alpha}.")
+
+        filtered = self._filtered_target_pos + alpha * (target_pos - self._filtered_target_pos)
+        max_step = self.config.filter_max_step
+        if max_step is not None and max_step > 0:
+            step = filtered - self._filtered_target_pos
+            step_norm = float(np.linalg.norm(step))
+            if step_norm > max_step:
+                filtered = self._filtered_target_pos + step / step_norm * max_step
+
+        self._filtered_target_pos = filtered.copy()
+        return filtered
+
+    def _target_orientation_matrix(self, measurement):
+        ee_start_rot = self._ee_start[:3, :3]
+        if self.config.orientation_mode == "none":
+            return ee_start_rot
+
+        current_rot = self._orientation_matrix(measurement)
+        if current_rot is None:
+            return ee_start_rot
+
+        if self._hamer_start_rot is None:
+            self._hamer_start_rot = current_rot.copy()
+
+        delta_rot = self._hamer_start_rot.T @ current_rot
+        mapped_delta_rot = self._axes @ delta_rot @ self._axes.T
+        return ee_start_rot @ mapped_delta_rot
+
     def _teleop_pose_action(self, measurement):
-        current_world = self._measurement_to_transform(measurement)
         if self._teleop_start_measurement is None:
             self._teleop_start_measurement = measurement
-            self._teleop_start_world = current_world.copy()
             self._ee_start = self.env.get_end_effector_pose_matrix().copy()
+            self._filtered_target_pos = self._ee_start[:3, 3].copy()
+            self._hamer_start_rot = self._orientation_matrix(measurement)
 
-        try:
-            delta = np.linalg.inv(self._teleop_start_world) @ current_world
-        except np.linalg.LinAlgError:
-            return self._hold_pose_action()
+        start_pos = np.asarray(self._teleop_start_measurement["position"], dtype=np.float64)
+        current_pos = np.asarray(measurement["position"], dtype=np.float64)
+        relative = (current_pos - start_pos) * self._position_scale
+        delta_pos = self._axes @ relative
+        if self._workspace_delta_low is not None:
+            delta_pos = np.maximum(delta_pos, self._workspace_delta_low)
+        if self._workspace_delta_high is not None:
+            delta_pos = np.minimum(delta_pos, self._workspace_delta_high)
 
-        delta[:3, 3] *= float(self.config.pose_scale)
-        target = self._ee_start @ delta
-        return np.concatenate([target[:3, 3], self._quaternion_from_matrix(target[:3, :3])], axis=0)
+        target_pos = self._ee_start[:3, 3] + delta_pos
+        target_pos = self._filter_target_position(target_pos)
+        target_rot = self._target_orientation_matrix(measurement)
+
+        if self.config.debug_log_interval > 0 and self._step_count % self.config.debug_log_interval == 0:
+            print(
+                "[HaMeR]",
+                f"cam_t={np.round(current_pos, 4)}",
+                f"relative={np.round(relative, 4)}",
+                f"delta_pos={np.round(delta_pos, 4)}",
+                f"target_pos={np.round(target_pos, 4)}",
+            )
+
+        return np.concatenate([target_pos, self._quaternion_from_matrix(target_rot)], axis=0)
 
     def _hand_action(self, measurement):
         if measurement is None or measurement.get("craft_values") is None:
@@ -289,6 +384,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
 
     def step(self, action):
         self._ensure_key_callback()
+        self._step_count += 1
         teleop_action = self.action(action)
         obs, rew, done, truncated, info = self.env.step(teleop_action)
         info = dict(info)
@@ -303,10 +399,9 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self._ensure_key_callback()
         self.intervened = bool(self.config.auto_enable)
         self.reset_trigger = False
-        self._teleop_start_measurement = None
-        self._teleop_start_world = None
-        self._ee_start = None
+        self._reset_teleop_calibration()
         self._current_measurement = None
+        self._step_count = 0
         return obs, info
 
     def close(self):

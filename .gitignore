@@ -3,6 +3,7 @@ __pycache__/
 *$py.class
 .DS_Store
 .vscode/
+water_plant_*/
 
 /outputs
 /checkpoints

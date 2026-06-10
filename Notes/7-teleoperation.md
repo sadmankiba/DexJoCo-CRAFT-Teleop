@@ -418,6 +418,25 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --save-failures
 ```
 
+The HaMeR path maps camera-space motion into robot/world motion with the same
+default calibration used by the robosuite HaMeR video prototype:
+
+```text
+position_scale = (1.5, 1.8, 0.03)
+axes =
+  [[ 0,  0, -1],
+   [ 1,  0,  0],
+   [ 0, -1,  0]]
+workspace_delta_low  = (-0.25, -0.25, -0.20)
+workspace_delta_high = ( 0.25,  0.25,  0.25)
+```
+
+This deliberately compresses HaMeR depth (`cam_t[2]`) before it reaches the
+robot. The wrapper also holds the starting wrist orientation by default because
+HaMeR's global wrist orientation is camera-frame-relative and can destabilize
+the DexJoCo end-effector target. To inspect the mapping during a short run, add
+`--hamer_debug_log_interval 10 --hamer_max_frames 60 --max_steps 60`.
+
 For a live camera, switch `--hamer_camera` to `realsense` or `logitech` and
 pass the corresponding device settings. The wrapper uses the first detected
 right hand, so a single-hand video works best for smoke tests.
