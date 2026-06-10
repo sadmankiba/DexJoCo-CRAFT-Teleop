@@ -1,12 +1,13 @@
 """DexJoCo environment wrapper for OpenPI inference."""
 
 import copy
+from typing import Literal
 
 import numpy as np
 from dexjoco.tasks import CONFIG_MAPPING
+from dexjoco.sim.envs.hand_models import HandType
 from openpi_client import image_tools
 from scipy.spatial.transform import Rotation as R
-from typing import Literal
 
 
 class DexJoCoOpenPIEnv:
@@ -28,6 +29,7 @@ class DexJoCoOpenPIEnv:
         dual_arm: bool,
         prompt: str,
         render_mode: Literal["rgb_array", "human"],
+        hand: HandType = "allegro",
         pad_state_dim46: bool = False,
         password: list[int] | None = None,
     ):
@@ -43,6 +45,7 @@ class DexJoCoOpenPIEnv:
             dual_arm: Whether the task uses the dual-arm state/action layout.
             prompt: Language prompt passed to the policy.
             render_mode: Render mode forwarded to the DexJoCo environment.
+            hand: Physical hand model. CRAFT is supported by water_plant only.
             pad_state_dim46: Whether to pad single-arm state to 46 dimensions.
             password: List of digits representing the password for the iPad unlock task.
         """
@@ -54,6 +57,7 @@ class DexJoCoOpenPIEnv:
         self.dual_arm = dual_arm
         self.prompt = prompt
         self.render_mode: Literal["rgb_array", "human"] = render_mode
+        self.hand = hand
         self.pad_state_dim46 = pad_state_dim46
         self.password = password
 
@@ -77,6 +81,8 @@ class DexJoCoOpenPIEnv:
                 print(
                     f"Warning: password provided but will be ignored for env {self.env_name}"
                 )
+        if self.env_name == "water_plant":
+            env_kwargs["hand"] = self.hand
 
         self.env = config.get_environment(
             policy_mode=True,

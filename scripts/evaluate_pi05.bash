@@ -75,6 +75,7 @@ dexjoco-openpi-eval --config=./configs/rand_obj/bimanual_hanoi.yaml --seed=0 --p
 # dexjoco-openpi-eval --config=./configs/rand_full/pinch_tongs.yaml --seed=2 --port=8009 --rand-full
 
 # dexjoco-openpi-eval --config=./configs/rand_obj/water_plant.yaml --seed=0 --port=8010
+# dexjoco-openpi-eval --config=./configs/rand_obj/water_plant.yaml --seed=0 --port=8010 --hand=craft
 # dexjoco-openpi-eval --config=./configs/rand_obj/water_plant.yaml --seed=1 --port=8010
 # dexjoco-openpi-eval --config=./configs/rand_obj/water_plant.yaml --seed=2 --port=8010
 # dexjoco-openpi-eval --config=./configs/rand_full/water_plant.yaml --seed=0 --port=8010 --rand-full

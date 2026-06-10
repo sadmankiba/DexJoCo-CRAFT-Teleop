@@ -35,6 +35,22 @@ MUJOCO_GL=egl dexjoco-openpi-eval \
   --episodes 1
 ```
 
+To evaluate the same Allegro-trained policy with the CRAFT hand:
+
+```bash
+MUJOCO_GL=egl dexjoco-openpi-eval \
+  --config ./configs/rand_obj/water_plant.yaml \
+  --port 8000 \
+  --episodes 1 \
+  --hand craft
+```
+
+CRAFT evaluation is currently accepted only for `water_plant`. The policy
+still receives Allegro-compatible observations and predicts the same
+Allegro-space actions. `DexJoCoOpenPIEnv` selects the physical hand during
+environment construction, and the water-plant environment maps policy actions
+to CRAFT controls in `step()`.
+
 [`scripts/evaluate_pi05.bash`](../scripts/evaluate_pi05.bash) contains command
 templates for all tasks and randomization variants.
 
@@ -158,6 +174,12 @@ By default, outputs are written under:
 outputs/<task>[_rand_full]_seed<seed>/
 ```
 
+CRAFT runs add a hand suffix:
+
+```text
+outputs/water_plant_craft[_rand_full]_seed<seed>/
+```
+
 Each episode receives a directory ending in `_success` or `_failure` and
 contains one video per configured camera. After all episodes finish, the
 evaluation writes a success-rate marker such as:
@@ -178,6 +200,8 @@ policy.
 - `--port` / `--host`: OpenPI websocket server address.
 - `--render-mode rgb_array`: Headless rendering and video recording.
 - `--render-mode human`: Interactive window rendering.
+- `--hand allegro|craft`: Select the physical hand. CRAFT currently requires
+  the `water_plant` task.
 - `--rand-full`: Enable full visual randomization.
 - `--randomize-dynamics`: Enable dynamics randomization.
 - `--replan-ratio`: Request another action chunk when the remaining buffer

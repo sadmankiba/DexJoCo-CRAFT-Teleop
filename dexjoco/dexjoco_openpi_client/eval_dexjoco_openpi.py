@@ -18,6 +18,8 @@ import yaml
 from openpi_client import websocket_client_policy
 from scipy.spatial.transform import Rotation as R
 
+from dexjoco.sim.envs.hand_models import HandType
+
 from .dexjoco_openpi_env import DexJoCoOpenPIEnv
 
 
@@ -228,6 +230,7 @@ def main(
     host: str = "0.0.0.0",
     output: Path | None = None,
     render_mode: Literal["rgb_array", "human"] = "rgb_array",
+    hand: HandType = "allegro",
     replan_ratio: float = 0.8,
     episodes: int = 50,
     pad_state_dim46: bool = False,
@@ -244,6 +247,10 @@ def main(
         cfg = yaml.safe_load(f)
 
     env_name = cfg["env_name"]
+    if hand == "craft" and env_name != "water_plant":
+        raise ValueError(
+            f"CRAFT evaluation is supported only for water_plant, not {env_name!r}."
+        )
     camera_mapping = cfg["camera_mapping"]
     robot_type = cfg["robot_type"]
     dual_arm = robot_type == "dual_arm"
@@ -256,9 +263,10 @@ def main(
 
     # Write episode videos under a temporary name before assigning the result suffix.
     if output is None:
+        hand_suffix = "_craft" if hand == "craft" else ""
         output_dir = (
             Path("outputs")
-            / f"{env_name}{'_rand_full' if rand_full else ''}_seed{seed}"
+            / f"{env_name}{hand_suffix}{'_rand_full' if rand_full else ''}_seed{seed}"
         )
     else:
         output_dir = output
@@ -274,10 +282,12 @@ def main(
         dual_arm=dual_arm,
         prompt=prompt,
         render_mode=render_mode,
+        hand=hand,
         pad_state_dim46=pad_state_dim46,
         password=cfg.get("password", None),  # Pass password from config if available
     )
     env.start()
+    print(f"Evaluating {env_name} with {hand} hand")
 
     # Queues connect the control loop with the asynchronous inference worker.
     obs_queue = mp.Queue()
