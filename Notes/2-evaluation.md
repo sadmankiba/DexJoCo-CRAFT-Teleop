@@ -54,6 +54,47 @@ to CRAFT controls in `step()`.
 [`scripts/evaluate_pi05.bash`](../scripts/evaluate_pi05.bash) contains command
 templates for all tasks and randomization variants.
 
+## Multi-task checkpoint
+
+The published multi-task checkpoint uses one policy for every DexJoCo task.
+Download its inference files without training state:
+
+```bash
+hf download DexJoCo/DexJoCo-Pi05 \
+  --include "pi05_dexjoco_multi_task/**" \
+  --exclude "pi05_dexjoco_multi_task/train_state/**" \
+  --local-dir checkpoints/DexJoCo-Pi05
+```
+
+Serve it with the OpenPI `multi_task` policy config:
+
+```bash
+cd openpi
+
+XLA_PYTHON_CLIENT_MEM_FRACTION=0.8 CUDA_VISIBLE_DEVICES=0 \
+python scripts/serve_policy.py \
+  --port 8000 \
+  policy:checkpoint \
+  --policy.config multi_task \
+  --policy.dir ../checkpoints/DexJoCo-Pi05/pi05_dexjoco_multi_task
+```
+
+Use task files from `configs/multi_task/` and pass `--pad-state-dim46`:
+
+```bash
+MUJOCO_GL=egl dexjoco-openpi-eval \
+  --config configs/multi_task/hammer_nail.yaml \
+  --port 8000 \
+  --episodes 1 \
+  --hand allegro \
+  --pad-state-dim46
+```
+
+The multi-task model uses the unified 46-value state and 44-value action
+layout. For single-arm tasks, the evaluator pads the state to 46 values and
+uses the first arm's predicted action. The multi-task YAML files also map the
+single wrist observation to both wrist-image inputs expected by the policy.
+
 ## Client entry path
 
 `dexjoco-openpi-eval` is registered as a console command in
