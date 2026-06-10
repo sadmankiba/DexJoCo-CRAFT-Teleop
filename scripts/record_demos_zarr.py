@@ -27,6 +27,14 @@ from scipy.spatial.transform import Rotation
 from tqdm import tqdm
 
 FLAGS = flags.FLAGS
+SINGLE_ARM_TASK_IDS = {
+    "click_mouse",
+    "fold_glasses",
+    "hammer_nail",
+    "pick_bucket",
+    "pinch_tongs",
+    "water_plant",
+}
 flags.DEFINE_string(
     "exp_name",
     "water_plant",
@@ -102,7 +110,7 @@ flags.DEFINE_enum(
 flags.DEFINE_string("hand", "allegro", "Hand model to use for single-arm tasks.")
 flags.DEFINE_string(
     "hamer_config",
-    "configs/teleop/hamer_water_plant.yaml",
+    "configs/teleop/hamer_single_arm.yaml",
     "YAML file containing HaMeR teleoperation defaults.",
 )
 flags.DEFINE_multi_string(
@@ -632,7 +640,7 @@ def main(_argv):
         env_extra_kwargs["camera_screen_effect"] = FLAGS.camera_screen_effect
     if task_id == "bimanual_unlock_ipad":
         env_extra_kwargs["ipad_screen_effect"] = FLAGS.ipad_screen_effect
-    if task_id == "water_plant":
+    if task_id in SINGLE_ARM_TASK_IDS:
         env_extra_kwargs["hand"] = FLAGS.hand
         env_extra_kwargs["teleop_source"] = FLAGS.teleop_source
         if FLAGS.teleop_source == "hamer":
@@ -645,7 +653,7 @@ def main(_argv):
             hamer_config = None
     else:
         hamer_config = None
-    save_hamer_side_by_side = FLAGS.side_by_side and task_id == "water_plant" and FLAGS.teleop_source == "hamer"
+    save_hamer_side_by_side = FLAGS.side_by_side and task_id in SINGLE_ARM_TASK_IDS and FLAGS.teleop_source == "hamer"
 
     env = config.get_environment(
         render_mode=FLAGS.render_mode,
@@ -732,7 +740,7 @@ def main(_argv):
         if done:
             teleop_exhausted = bool(info.get("teleop_exhausted", False))
             stop_after_video_episode = (
-                task_id == "water_plant"
+                task_id in SINGLE_ARM_TASK_IDS
                 and FLAGS.teleop_source == "hamer"
                 and hamer_config is not None
                 and hamer_config.camera == "video"

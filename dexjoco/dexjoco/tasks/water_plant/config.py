@@ -3,16 +3,8 @@ from typing import Literal
 from ...sim.envs.panda_water_plant_env import PandaWaterPlantGymEnv
 from ..config import TaskConfigBase
 from ..obs_adapters import DexjocoObsAdapter
-from ..policy_wrappers import SingleArmPolicyWrapper
-from ..hamer_teleop import (
-    HamerTeleopConfig,
-    SingleArmHamerTeleopWrapper,
-    load_hamer_teleop_config,
-)
-from ..sim_teleop import (
-    SingleArmTeleopConfig,
-    SingleArmViveHandTeleopWrapper,
-)
+from ..sim_teleop import SingleArmTeleopConfig
+from ..single_arm_teleop import wrap_single_arm_teleop
 
 
 class TaskConfig(TaskConfigBase):
@@ -45,21 +37,16 @@ class TaskConfig(TaskConfigBase):
             hz=30,
             **kwargs,
         )
-        if policy_mode:
-            env = SingleArmPolicyWrapper(env)
-        else:
-            if teleop_source == "hamer":
-                if hand != "craft":
-                    raise ValueError("HaMeR teleoperation currently requires hand='craft'.")
-                teleop = hamer_config or load_hamer_teleop_config(
-                    hamer_config_path,
-                    hamer_overrides,
-                )
-                if not isinstance(teleop, HamerTeleopConfig):
-                    raise TypeError(f"hamer_config must be HamerTeleopConfig, got {type(teleop)!r}.")
-                env = SingleArmHamerTeleopWrapper(env, teleop)
-            else:
-                env = SingleArmViveHandTeleopWrapper(env, self.teleop)
+        env = wrap_single_arm_teleop(
+            env,
+            policy_mode=policy_mode,
+            teleop_source=teleop_source,
+            hand=hand,
+            vive_config=self.teleop,
+            hamer_config=hamer_config,
+            hamer_config_path=hamer_config_path,
+            hamer_overrides=hamer_overrides,
+        )
         env = DexjocoObsAdapter(env, proprio_keys=self.proprio_keys)
         return env
 

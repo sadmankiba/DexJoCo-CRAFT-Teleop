@@ -417,18 +417,6 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
         xyz = action[:3]
         wxyz_quat = action[3:7]
 
-        if self.hand == "craft" and action.shape[0] >= 7 + 15:
-            craft_hand_targets = np.asarray(action[7 : 7 + 15], dtype=np.float64)
-            policy_hand_targets = None
-        elif action.shape[0] >= 7 + _N_POLICY_HAND:
-            policy_hand_targets = np.asarray(
-                action[7 : 7 + _N_POLICY_HAND], dtype=np.float64
-            )
-            craft_hand_targets = None
-        else:
-            policy_hand_targets = np.zeros(_N_POLICY_HAND, dtype=np.float64)
-            craft_hand_targets = None
-
         if not (np.allclose(xyz, 0.0) and np.allclose(wxyz_quat, 0.0)):
             self._data.mocap_pos[0] = xyz
             self._data.mocap_quat[0] = wxyz_quat
@@ -448,10 +436,7 @@ class PandaWaterPlantGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            if craft_hand_targets is not None:
-                self._hand.apply_direct(self._data, craft_hand_targets)
-            else:
-                self._hand.apply(self._data, policy_hand_targets)
+            self._hand.apply_action(self._data, action)
 
             mujoco.mj_step(self._model, self._data)  # type: ignore
 

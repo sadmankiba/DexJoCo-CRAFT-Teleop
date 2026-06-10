@@ -3,11 +3,8 @@ from typing import Literal
 from ...sim.envs.panda_pinch_tongs_env import PandaPinchTongsGymEnv
 from ..config import TaskConfigBase
 from ..obs_adapters import DexjocoObsAdapter
-from ..policy_wrappers import SingleArmPolicyWrapper
-from ..sim_teleop import (
-    SingleArmTeleopConfig,
-    SingleArmViveHandTeleopWrapper,
-)
+from ..sim_teleop import SingleArmTeleopConfig
+from ..single_arm_teleop import wrap_single_arm_teleop
 
 
 class TaskConfig(TaskConfigBase):
@@ -21,13 +18,24 @@ class TaskConfig(TaskConfigBase):
         randomize=False,
         **kwargs,
     ):
+        teleop_source = kwargs.pop("teleop_source", "vive")
+        hand = kwargs.get("hand", "allegro")
+        hamer_config = kwargs.pop("hamer_config", None)
+        hamer_config_path = kwargs.pop("hamer_config_path", None)
+        hamer_overrides = kwargs.pop("hamer_overrides", None)
         env = PandaPinchTongsGymEnv(
             render_mode=render_mode, randomize=randomize, hz=30, **kwargs
         )
-        if policy_mode:
-            env = SingleArmPolicyWrapper(env)
-        else:
-            env = SingleArmViveHandTeleopWrapper(env, self.teleop)
+        env = wrap_single_arm_teleop(
+            env,
+            policy_mode=policy_mode,
+            teleop_source=teleop_source,
+            hand=hand,
+            vive_config=self.teleop,
+            hamer_config=hamer_config,
+            hamer_config_path=hamer_config_path,
+            hamer_overrides=hamer_overrides,
+        )
         env = DexjocoObsAdapter(env, proprio_keys=self.proprio_keys)
         return env
 

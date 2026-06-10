@@ -1,9 +1,9 @@
-# HaMeR teleoperation defaults for DexJoCo water_plant with the CRAFT hand.
+# HaMeR teleoperation defaults for DexJoCo single-arm tasks with the CRAFT hand.
 #
 # Runtime scripts can override individual keys with:
 #   --hamer_override key=value
 # YAML scalars/lists are accepted, for example:
-#   --hamer_override pose_scale=[1.8,2.8,0.03]
+#   --hamer_override 'pose_scale=[1.8,2.8,0.03]'
 
 hamer_root: null
 

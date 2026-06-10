@@ -13,7 +13,7 @@ from scipy.spatial.transform import Rotation as R
 
 _HAMER_REPO = Path(__file__).resolve().parents[5] / "hand-hamer-vision-teleop"
 DEFAULT_HAMER_TELEOP_CONFIG_PATH = (
-    Path(__file__).resolve().parents[3] / "configs" / "teleop" / "hamer_water_plant.yaml"
+    Path(__file__).resolve().parents[3] / "configs" / "teleop" / "hamer_single_arm.yaml"
 )
 
 

@@ -453,11 +453,6 @@ class PandaHammerNailGymEnv(MujocoGymEnv):
             action[6],
         )
 
-        if action.shape[0] >= 7 + _N_ALLEGRO:
-            allegro_angles = np.asarray(action[7 : 7 + _N_ALLEGRO], dtype=np.float64)
-        else:
-            allegro_angles = np.zeros(_N_ALLEGRO, dtype=np.float64)
-
         pos = self._data.mocap_pos[self._panda_mocap_id].copy()
         quat = self._data.mocap_quat[self._panda_mocap_id].copy()
 
@@ -488,7 +483,7 @@ class PandaHammerNailGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            self._hand.apply(self._data, allegro_angles)
+            self._hand.apply_action(self._data, action)
 
             mujoco.mj_step(self._model, self._data)
             if self._face_gid >= 0:

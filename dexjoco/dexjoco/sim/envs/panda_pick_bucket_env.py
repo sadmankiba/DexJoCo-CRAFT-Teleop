@@ -461,11 +461,6 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
             action[6],
         )
 
-        if action.shape[0] >= 7 + _N_ALLEGRO:
-            allegro_angles = np.asarray(action[7 : 7 + _N_ALLEGRO], dtype=np.float64)
-        else:
-            allegro_angles = np.zeros(_N_ALLEGRO, dtype=np.float64)
-
         pos = self._data.mocap_pos[0].copy()
         quat = self._data.mocap_quat[0].copy()
 
@@ -494,7 +489,7 @@ class PandaPickBucketGymEnv(MujocoGymEnv):
             )
             self._data.ctrl[self._panda_ctrl_ids] = tau
 
-            self._hand.apply(self._data, allegro_angles)
+            self._hand.apply_action(self._data, action)
 
             mujoco.mj_step(self._model, self._data)
 

@@ -428,6 +428,28 @@ class SingleArmHand:
         """Write direct CRAFT actuator targets to the physical actuators."""
         data.ctrl[self.ctrl_ids] = self.direct_targets(craft_targets)
 
+    def apply_action(self, data: mujoco.MjData, action: np.ndarray, offset: int = 7) -> None:
+        """Apply the hand slice from a single-arm action.
+
+        Single-arm policy/Vive actions carry 16 Allegro-compatible hand values.
+        HaMeR CRAFT teleop actions carry 15 CRAFT command values instead. Keep
+        this convention switch in one place so all single-arm tasks can support
+        both paths.
+        """
+        action = np.asarray(action, dtype=np.float64)
+        direct_craft_dim = len(CRAFT_COMMAND_ACTUATOR_NAMES)
+        policy_dim = len(ALLEGRO_JOINT_NAMES)
+        if (
+            self.hand == "craft"
+            and action.shape[0] >= offset + direct_craft_dim
+            and action.shape[0] < offset + policy_dim
+        ):
+            self.apply_direct(data, action[offset : offset + direct_craft_dim])
+        elif action.shape[0] >= offset + policy_dim:
+            self.apply(data, action[offset : offset + policy_dim])
+        else:
+            self.apply(data, np.zeros(policy_dim, dtype=np.float64))
+
     def set_pose(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
         """Set matching physical joint positions and actuator targets immediately."""
         targets = self.physical_targets(policy_targets)

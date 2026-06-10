@@ -195,9 +195,9 @@ to CRAFT controls through `SingleArmHand`.
 The new HaMeR teleoperation path is different: it uses camera/video frames,
 HaMeR wrist pose prediction, and the HaMeR-to-CRAFT adapter from
 `hand-hamer-vision-teleop`. For the current DexJoCo implementation, the
-HaMeR branch is enabled only for `water_plant` with `hand='craft'`, and it
-emits a direct 15-value CRAFT actuator block instead of the 16-value Allegro
-compatibility block.
+HaMeR branch is enabled for supported single-arm tasks with `hand='craft'`,
+and it emits a direct 15-value CRAFT command block instead of the 16-value
+Allegro compatibility block.
 
 ## Task action formats
 
@@ -256,8 +256,8 @@ np.ndarray shape (22,), float64
 [target_position_xyz (3), target_quaternion_wxyz (4), CRAFT hand targets (15)]
 ```
 
-`PandaWaterPlantGymEnv.step()` recognizes that shorter direct-Craft block when
-`hand='craft'` and writes it directly through `SingleArmHand.apply_direct()`.
+Supported single-arm environments recognize that shorter direct-CRAFT block
+through `SingleArmHand.apply_action()` when `hand='craft'`.
 The existing Vive/Rokoko teleoperation path still uses the 23-value
 Allegro-compatible action.
 
@@ -392,19 +392,22 @@ video/camera frame
   -> 7-value arm target
   -> HamerCraftAdapter
   -> 15-value CRAFT command target
-  -> PandaWaterPlantGymEnv.step()
+  -> single-arm task Env.step()
   -> CRAFT actuator-range mapping + Panda opspace controller
 ```
 
 This path is intentionally narrower than the Vive/Rokoko teleop path. It is
-currently enabled only for `water_plant`, and only when the task is created
-with `hand='craft'` and `teleop_source='hamer'`.
+currently enabled for single-arm tasks, and only when the task is created with
+`hand='craft'` and `teleop_source='hamer'`.
 
 ### How to run it
 
 Stable HaMeR teleoperation settings live in
-[`configs/teleop/hamer_water_plant.yaml`](../configs/teleop/hamer_water_plant.yaml).
-The collection script only needs the run-specific source settings:
+[`configs/teleop/hamer_single_arm.yaml`](../configs/teleop/hamer_single_arm.yaml).
+The same wrapper is available for these single-arm tasks:
+`water_plant`, `click_mouse`, `fold_glasses`, `hammer_nail`, `pick_bucket`,
+and `pinch_tongs`. The collection script only needs the run-specific source
+settings:
 
 ```bash
 MUJOCO_GL=egl python scripts/record_demos_zarr.py \
@@ -413,7 +416,7 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --teleop_source hamer \
   --render_mode rgb_array \
   --show_sim_cameras=False \
-  --hamer_config configs/teleop/hamer_water_plant.yaml \
+  --hamer_config configs/teleop/hamer_single_arm.yaml \
   --hamer_camera video \
   --hamer_video_path /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/robosuite/data/Arm-Teleop-Me.mp4 \
   --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
@@ -476,7 +479,7 @@ MUJOCO_GL=glfw python scripts/record_demos_zarr.py \
   --teleop_source hamer \
   --render_mode human \
   --show_sim_cameras=False \
-  --hamer_config configs/teleop/hamer_water_plant.yaml \
+  --hamer_config configs/teleop/hamer_single_arm.yaml \
   --hamer_camera logitech \
   --hamer-device-index 0 \
   --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
