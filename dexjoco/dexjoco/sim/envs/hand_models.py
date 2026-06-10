@@ -117,6 +117,29 @@ CRAFT_CTRL_RANGE = np.asarray(
 )
 CRAFT_CTRL_LOW = CRAFT_CTRL_RANGE[:, 0]
 CRAFT_CTRL_HIGH = CRAFT_CTRL_RANGE[:, 1]
+CRAFT_VALUE_MAX = 2.0 * np.pi
+CRAFT_COMMAND_ACTUATOR_NAMES = tuple(
+    CRAFT_PREFIX + name
+    for name in (
+        # HaMeR/CRAFT command order:
+        # Ring, Index, Thumb, Middle, Pinky, each [PIP, MCP forward, MCP side].
+        "ring_3",
+        "ring_2",
+        "ring_1",
+        "index_3",
+        "index_2",
+        "index_1",
+        "thumb_3",
+        "thumb_2",
+        "thumb_mcp",
+        "middle_3",
+        "middle_2",
+        "middle_1",
+        "pinky_3",
+        "pinky_2",
+        "pinky_1",
+    )
+)
 CRAFT_FINGER_SIDEWAYS_SCALE = 0.1
 # CRAFT permits much wider non-thumb abduction/adduction than Allegro. Keep
 # the XML limits intact, but use this narrower range at the compatibility layer.
@@ -334,11 +357,22 @@ def allegro_compatible_state(hand: HandType, hand_state: np.ndarray) -> np.ndarr
 
 
 def craft_physical_targets(craft_targets: np.ndarray) -> np.ndarray:
-    """Clip direct CRAFT actuator commands to the physical CRAFT ranges."""
+    """Map CRAFT 0..2pi command values into DexJoCo actuator order/ranges."""
     craft_targets = np.asarray(craft_targets, dtype=np.float64)
     if craft_targets.shape != (15,):
         raise ValueError(f"Expected 15 CRAFT targets, got shape {craft_targets.shape}.")
-    return np.clip(craft_targets, CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH)
+
+    targets_by_actuator = {}
+    for command_value, actuator_name in zip(craft_targets, CRAFT_COMMAND_ACTUATOR_NAMES):
+        actuator_index = CRAFT_ACTUATOR_NAMES.index(actuator_name)
+        low, high = CRAFT_CTRL_RANGE[actuator_index]
+        normalized = np.clip(float(command_value) / CRAFT_VALUE_MAX, 0.0, 1.0)
+        targets_by_actuator[actuator_name] = low + normalized * (high - low)
+
+    return np.asarray(
+        [targets_by_actuator[name] for name in CRAFT_ACTUATOR_NAMES],
+        dtype=np.float64,
+    )
 
 
 class SingleArmHand:
@@ -377,10 +411,14 @@ class SingleArmHand:
         return np.clip(targets, self.ctrl_range[:, 0], self.ctrl_range[:, 1])
 
     def direct_targets(self, craft_targets: np.ndarray) -> np.ndarray:
-        """Clip direct CRAFT actuator targets for a CRAFT hand."""
+        """Convert CRAFT command values into physical actuator targets."""
         if self.hand != "craft":
             raise ValueError("Direct CRAFT targets are only supported when hand='craft'.")
-        return craft_physical_targets(craft_targets)
+        return np.clip(
+            craft_physical_targets(craft_targets),
+            self.ctrl_range[:, 0],
+            self.ctrl_range[:, 1],
+        )
 
     def apply(self, data: mujoco.MjData, policy_targets: np.ndarray) -> None:
         """Write Allegro-compatible policy targets to the physical actuators."""
