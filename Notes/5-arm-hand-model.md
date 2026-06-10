@@ -363,10 +363,9 @@ and modifies the composed CRAFT model through reusable helpers in
 
 - `configure_allegro_compatible_craft_thumb()` updates the first two CRAFT
   thumb hinge axes and the second hinge pivot.
-- `align_craft_spec_to_allegro()` applies the complete mount and finger-body
-  alignment to any standalone CRAFT `MjSpec`; it keeps the original thumb base
-  body translation from `craft_hand_robosuite.xml` and only applies the fitted
-  thumb body rotation so the thumb remains tucked toward the finger cluster.
+- `align_craft_spec_to_allegro()` applies the complete mount, digit, and thumb
+  alignment to any standalone CRAFT `MjSpec`; it is not tied to
+  `water_plant`.
 - The first two CRAFT thumb compatibility ranges use the same angular spans
   as Allegro `thj0` and `thj1`.
 - The CRAFT home pose is derived from `ALLEGRO_HOME` rather than resetting all
