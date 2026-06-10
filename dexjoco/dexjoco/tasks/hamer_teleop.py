@@ -2,61 +2,85 @@ from __future__ import annotations
 
 import sys
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
-from typing import Optional, Sequence, Union
+from typing import Mapping, Optional, Sequence, Union
 
 import gymnasium as gym
 import numpy as np
+import yaml
 from scipy.spatial.transform import Rotation as R
 
 _HAMER_REPO = Path(__file__).resolve().parents[5] / "hand-hamer-vision-teleop"
-_DEFAULT_HAMER_AXES = (
-    0.0,
-    0.0,
-    -1.0,
-    1.0,
-    0.0,
-    0.0,
-    0.0,
-    -1.0,
-    0.0,
+DEFAULT_HAMER_TELEOP_CONFIG_PATH = (
+    Path(__file__).resolve().parents[3] / "configs" / "teleop" / "hamer_water_plant.yaml"
 )
-_DEFAULT_HAMER_POSITION_SCALE = (1.5, 1.8, 0.03)
-_DEFAULT_WORKSPACE_DELTA_LOW = (-0.25, -0.25, -0.20)
-_DEFAULT_WORKSPACE_DELTA_HIGH = (0.25, 0.25, 0.25)
 
 
 @dataclass(frozen=True)
 class HamerTeleopConfig:
-    hamer_root: Optional[Union[str, Path]] = None
-    camera: str = "video"
-    video_path: Optional[Union[str, Path]] = None
-    device_index: int = 0
-    width: int = 640
-    height: int = 480
-    fps: int = 30
-    realsense_serial: Optional[str] = None
-    video_start_frame: int = 0
-    max_frames: Optional[int] = None
-    image_scale: float = 1.0
-    score_thr: float = 0.5
-    batch_size: int = 8
-    selection: str = "largest_area"
-    position_mode: str = "cam_t"
-    orientation_mode: str = "none"
-    pose_scale: Union[float, Sequence[float]] = _DEFAULT_HAMER_POSITION_SCALE
-    axes: Sequence[float] = _DEFAULT_HAMER_AXES
-    workspace_delta_low: Optional[Sequence[float]] = _DEFAULT_WORKSPACE_DELTA_LOW
-    workspace_delta_high: Optional[Sequence[float]] = _DEFAULT_WORKSPACE_DELTA_HIGH
-    filter_alpha: float = 0.35
-    filter_max_step: Optional[float] = 0.04
-    craft_calibration_file: Optional[Union[str, Path]] = None
-    craft_smoothing_alpha: float = 0.5
-    visualize_joints: bool = False
-    auto_enable: bool = False
-    debug_log_interval: int = 0
-    record_visuals: bool = False
+    hamer_root: Optional[Union[str, Path]]
+    camera: str
+    video_path: Optional[Union[str, Path]]
+    device_index: int
+    width: int
+    height: int
+    fps: int
+    realsense_serial: Optional[str]
+    video_start_frame: int
+    max_frames: Optional[int]
+    image_scale: float
+    score_thr: float
+    batch_size: int
+    selection: str
+    position_mode: str
+    orientation_mode: str
+    pose_scale: Union[float, Sequence[float]]
+    axes: Sequence[float]
+    workspace_delta_low: Optional[Sequence[float]]
+    workspace_delta_high: Optional[Sequence[float]]
+    filter_alpha: float
+    filter_max_step: Optional[float]
+    craft_calibration_file: Optional[Union[str, Path]]
+    craft_smoothing_alpha: float
+    visualize_joints: bool
+    auto_enable: bool
+    debug_log_interval: int
+    record_visuals: bool
+
+
+def load_hamer_teleop_config(
+    config_path: Optional[Union[str, Path]] = None,
+    overrides: Optional[Mapping[str, object]] = None,
+) -> HamerTeleopConfig:
+    path = (
+        Path(config_path).expanduser()
+        if config_path
+        else DEFAULT_HAMER_TELEOP_CONFIG_PATH
+    )
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    with path.open("r") as f:
+        config_data = yaml.safe_load(f) or {}
+    if not isinstance(config_data, dict):
+        raise ValueError(f"HaMeR teleop config must be a mapping: {path}")
+
+    field_names = {field.name for field in fields(HamerTeleopConfig)}
+    unknown = sorted(set(config_data) - field_names)
+    if unknown:
+        raise ValueError(f"Unknown HaMeR teleop config keys in {path}: {unknown}")
+
+    merged = dict(config_data)
+    for key, value in (overrides or {}).items():
+        if key not in field_names:
+            raise ValueError(f"Unknown HaMeR teleop override {key!r}; expected one of {sorted(field_names)}")
+        merged[key] = value
+
+    missing = sorted(field_names - set(merged))
+    if missing:
+        raise ValueError(f"Missing HaMeR teleop config keys in {path}: {missing}")
+
+    return HamerTeleopConfig(**merged)
 
 
 class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
@@ -80,6 +104,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self._right_hand_bboxes_from_vitpose = None
         self._run_hamer_on_boxes = None
         self._setup_hamer_models = None
+        self._source_display = None
         self._current_measurement = None
         self._current_annotated_frame = None
         self._source_exhausted = False
@@ -95,6 +120,8 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         self._workspace_delta_high = self._optional_vec3(config.workspace_delta_high)
 
         self._ensure_hamer_imports()
+        if config.visualize_joints:
+            self._source_display = self._SafeDisplay()
         self._ensure_models_loaded()
         self._start_camera()
         self._ensure_key_callback()
@@ -130,11 +157,18 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
 
         from camera_sources import CameraConfig, create_camera
         from hamer_craft_bridge import HamerCraftAdapter
-        from live_hamer_utils import annotate_hamer_joints, right_hand_bboxes_from_vitpose, run_hamer_on_boxes, setup_hamer_models
+        from live_hamer_utils import (
+            SafeDisplay,
+            annotate_hamer_joints,
+            right_hand_bboxes_from_vitpose,
+            run_hamer_on_boxes,
+            setup_hamer_models,
+        )
 
         self._CameraConfig = CameraConfig
         self._create_camera = create_camera
         self._HamerCraftAdapter = HamerCraftAdapter
+        self._SafeDisplay = SafeDisplay
         self._annotate_hamer_joints = annotate_hamer_joints
         self._right_hand_bboxes_from_vitpose = right_hand_bboxes_from_vitpose
         self._run_hamer_on_boxes = run_hamer_on_boxes
@@ -216,6 +250,17 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         if action == glfw.PRESS and key == glfw.KEY_R:
             self.reset_trigger = True
 
+    def _publish_annotated_frame(self, frame):
+        self._current_annotated_frame = frame
+        if self._source_display is None:
+            return
+        self._source_display.show("HaMeR source", frame)
+        key = self._source_display.wait_key(1)
+        if key in (ord("q"), 27):
+            self._source_exhausted = True
+        elif key == ord("r"):
+            self.reset_trigger = True
+
     def _read_measurement(self):
         self._current_annotated_frame = None
         if self._camera is None:
@@ -226,6 +271,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             self._source_exhausted = bool(getattr(self._camera, "finished", False))
             return None
         self._source_exhausted = False
+        wants_visual = self.config.visualize_joints or self.config.record_visuals
 
         img_cv2, bboxes, is_right, hand_keypoints = self._right_hand_bboxes_from_vitpose(
             self._vitpose,
@@ -234,16 +280,17 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             score_thr=self.config.score_thr,
         )
         if not bboxes:
-            if self.config.record_visuals:
-                self._current_annotated_frame = self._annotate_hamer_joints(
-                    img_cv2, [], hand_keypoints, bboxes, status="No hand detected"
+            if wants_visual:
+                self._publish_annotated_frame(
+                    self._annotate_hamer_joints(
+                        img_cv2, [], hand_keypoints, bboxes, status="No hand detected"
+                    )
                 )
             return None
 
         collect_joints = (
             self.config.position_mode == "wrist_joint"
-            or self.config.visualize_joints
-            or self.config.record_visuals
+            or wants_visual
         )
         hamer_results, _ = self._run_hamer_on_boxes(
             self._model,
@@ -256,17 +303,21 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
             collect_joints=collect_joints,
         )
         if not hamer_results:
-            if self.config.record_visuals:
-                self._current_annotated_frame = self._annotate_hamer_joints(
-                    img_cv2, [], hand_keypoints, bboxes, status="No HaMeR result"
+            if wants_visual:
+                self._publish_annotated_frame(
+                    self._annotate_hamer_joints(
+                        img_cv2, [], hand_keypoints, bboxes, status="No HaMeR result"
+                    )
                 )
             return None
 
         index = self._select_hand_index(bboxes)
         result = hamer_results[index]
-        if self.config.record_visuals:
-            self._current_annotated_frame = self._annotate_hamer_joints(
-                img_cv2, hamer_results, hand_keypoints, bboxes
+        if wants_visual:
+            self._publish_annotated_frame(
+                self._annotate_hamer_joints(
+                    img_cv2, hamer_results, hand_keypoints, bboxes
+                )
             )
         craft_values = self._adapter.hamer_result_to_craft_values(result)
         return {
@@ -429,5 +480,7 @@ class SingleArmHamerTeleopWrapper(gym.ActionWrapper):
         try:
             if self._camera is not None:
                 self._camera.stop()
+            if self._source_display is not None:
+                self._source_display.destroy()
         finally:
             self.env.close()

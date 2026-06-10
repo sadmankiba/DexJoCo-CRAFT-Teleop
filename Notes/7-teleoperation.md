@@ -380,7 +380,7 @@ models, reads frames from a camera or video file, and converts the best right
 hand detection into two signals:
 
 1. A relative wrist pose built from HaMeR `cam_t` and `global_orient`.
-2. Direct CRAFT actuator values from the HaMeR-to-CRAFT calibration bridge.
+2. CRAFT hand command values from the HaMeR-to-CRAFT calibration bridge.
 
 The action flow is:
 
@@ -391,9 +391,9 @@ video/camera frame
   -> cam_t + global_orient relative to the enable-time frame
   -> 7-value arm target
   -> HamerCraftAdapter
-  -> 15-value direct CRAFT hand target
+  -> 15-value CRAFT command target
   -> PandaWaterPlantGymEnv.step()
-  -> direct CRAFT actuators + Panda opspace controller
+  -> CRAFT actuator-range mapping + Panda opspace controller
 ```
 
 This path is intentionally narrower than the Vive/Rokoko teleop path. It is
@@ -402,7 +402,9 @@ with `hand='craft'` and `teleop_source='hamer'`.
 
 ### How to run it
 
-The collection script now exposes the needed flags:
+Stable HaMeR teleoperation settings live in
+[`configs/teleop/hamer_water_plant.yaml`](../configs/teleop/hamer_water_plant.yaml).
+The collection script only needs the run-specific source settings:
 
 ```bash
 MUJOCO_GL=egl python scripts/record_demos_zarr.py \
@@ -411,6 +413,7 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --teleop_source hamer \
   --render_mode rgb_array \
   --show_sim_cameras=False \
+  --hamer_config configs/teleop/hamer_water_plant.yaml \
   --hamer_camera video \
   --hamer_video_path /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/robosuite/data/Arm-Teleop-Me.mp4 \
   --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
@@ -419,32 +422,83 @@ MUJOCO_GL=egl python scripts/record_demos_zarr.py \
   --save-failures
 ```
 
-The HaMeR path maps camera-space motion into robot/world motion with the same
-default calibration used by the robosuite HaMeR video prototype:
+The HaMeR path maps camera-space motion into robot/world motion with a live
+teleoperation calibration from the YAML config:
 
 ```text
-position_scale = (1.5, 1.8, 0.03)
+position_scale = (1.8, 2.6, 0.03)
 axes =
   [[ 0,  0, -1],
    [ 1,  0,  0],
    [ 0, -1,  0]]
-workspace_delta_low  = (-0.25, -0.25, -0.20)
-workspace_delta_high = ( 0.25,  0.25,  0.25)
+workspace_delta_low  = (-0.35, -0.40, -0.35)
+workspace_delta_high = ( 0.35,  0.40,  0.35)
 ```
 
 This deliberately compresses HaMeR depth (`cam_t[2]`) before it reaches the
-robot. The wrapper also holds the starting wrist orientation by default because
+robot. With the default axis map, robot vertical motion is driven by camera
+Y, so tune the second value in `pose_scale` when upward/downward motion feels
+too small or too large. Robot left/right motion is driven by camera X, so tune
+the first value for horizontal responsiveness. The `workspace_delta_*` values
+are relative clamps around the enable-time robot pose; if motion feels like it
+hits invisible walls, widen these ranges.
+
+The wrapper also holds the starting wrist orientation by default because
 HaMeR's global wrist orientation is camera-frame-relative and can destabilize
 the DexJoCo end-effector target. To inspect the mapping during a short run, add
 `--hamer_debug_log_interval 10 --hamer_max_frames 60 --max_steps 60`.
 
+For one-off tests without editing the YAML file, repeat `--hamer_override`:
+
+```bash
+--hamer_override 'pose_scale=[1.8,2.8,0.03]' \
+--hamer_override 'workspace_delta_low=[-0.4,-0.45,-0.35]'
+```
+
 With `--side-by-side`, each saved HaMeR episode also writes
 `videos/hamer_side_by_side.mp4`, placing the HaMeR joint visualization from the
-input video on the left and the simulation camera on the right. For
+input stream on the left and the simulation camera on the right. For
 `--hamer_camera video`, the collection loop treats one input video as one
 teleoperation attempt and stops after that terminal episode instead of resetting
 to collect a second demo from the same video.
 
-For a live camera, switch `--hamer_camera` to `realsense` or `logitech` and
-pass the corresponding device settings. The wrapper uses the first detected
-right hand, so a single-hand video works best for smoke tests.
+### Live Logitech webcam teleoperation
+
+For live operation on a monitor, use a visible MuJoCo backend and `human`
+rendering. `MUJOCO_GL=egl` is useful for headless/offscreen recording, but it
+will not give the operator a live simulation window. On a local desktop, use
+`MUJOCO_GL=glfw` or leave `MUJOCO_GL` unset:
+
+```bash
+MUJOCO_GL=glfw python scripts/record_demos_zarr.py \
+  --exp_name water_plant \
+  --hand craft \
+  --teleop_source hamer \
+  --render_mode human \
+  --show_sim_cameras=False \
+  --hamer_config configs/teleop/hamer_water_plant.yaml \
+  --hamer_camera logitech \
+  --hamer-device-index 0 \
+  --hamer_root /home/sadman/Git-Repos/robot-ai/dex_manip/Dex4Lab/third_party/hand-hamer-vision-teleop \
+  --hamer-auto-enable \
+  --hamer_visualize_joints \
+  --side-by-side \
+  --save-failures
+```
+
+`--hamer_camera logitech` also accepts the aliases `webcam`, `c920x`, and
+`logitech_c920x`. `--hamer-device-index` is the OpenCV camera index, usually
+`0` for the first USB webcam. `width`, `height`, and `fps` live in the YAML
+config; the camera driver may choose the nearest supported mode and prints the
+actual stream size/FPS at startup.
+
+`--hamer_visualize_joints` opens a HaMeR source preview window using the same
+joint annotation code from `hand-hamer-vision-teleop`. Press `q` or `Esc` in
+that preview to stop the run, or `r` to request a manual reset. If
+`--hamer-auto-enable` is omitted, focus the MuJoCo viewer and press `;` to
+toggle HaMeR control on after the robot is ready.
+
+For a RealSense color stream, use `--hamer_camera realsense` and set
+`realsense_serial` in the YAML, or override it once with
+`--hamer_override realsense_serial=<serial>`. The wrapper uses the selected
+right hand, so a single visible right hand works best for live teleoperation.

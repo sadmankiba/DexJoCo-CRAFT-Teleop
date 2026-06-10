@@ -1,0 +1,40 @@
+# HaMeR teleoperation defaults for DexJoCo water_plant with the CRAFT hand.
+#
+# Runtime scripts can override individual keys with:
+#   --hamer_override key=value
+# YAML scalars/lists are accepted, for example:
+#   --hamer_override pose_scale=[1.8,2.8,0.03]
+
+hamer_root: null
+
+camera: video
+video_path: null
+device_index: 0
+width: 640
+height: 480
+fps: 30
+realsense_serial: null
+video_start_frame: 0
+max_frames: null
+
+image_scale: 1.0
+score_thr: 0.5
+batch_size: 8
+selection: largest_area
+
+position_mode: cam_t
+orientation_mode: none
+pose_scale: [1.8, 2.6, 0.03]
+axes: [0.0, 0.0, -1.0, 1.0, 0.0, 0.0, 0.0, -1.0, 0.0]
+workspace_delta_low: [-0.35, -0.40, -0.35]
+workspace_delta_high: [0.35, 0.40, 0.35]
+filter_alpha: 0.35
+filter_max_step: 0.04
+
+craft_calibration_file: null
+craft_smoothing_alpha: 0.5
+
+visualize_joints: false
+auto_enable: false
+debug_log_interval: 0
+record_visuals: false
