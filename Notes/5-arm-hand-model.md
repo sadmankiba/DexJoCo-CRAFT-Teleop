@@ -419,3 +419,118 @@ Allegro-to-CRAFT action mapping than attaching the unmodified CRAFT base.
 
 The same composition and `SingleArmHand` adapter are used by every single-arm
 task. Bimanual support still requires side-specific naming and mappings.
+
+### CRAFT Mount Constants
+
+In MuJoCo, these values are **local-frame transforms**, not world-frame constants.
+
+For `pos` and `quat`:
+
+```python
+body.pos   # translation of child frame origin in parent frame
+body.quat  # rotation of child frame relative to parent frame, MuJoCo order = w x y z
+```
+
+To convert a MuJoCo quaternion to local X/Y/Z axes:
+
+```python
+from scipy.spatial.transform import Rotation as R
+import numpy as np
+
+q_wxyz = np.array([w, x, y, z])
+rot = R.from_quat([x, y, z, w])
+R_parent_child = rot.as_matrix()
+
+x_axis_in_parent = R_parent_child[:, 0]
+y_axis_in_parent = R_parent_child[:, 1]
+z_axis_in_parent = R_parent_child[:, 2]
+```
+
+The columns of the matrix are the child frame’s local `+X`, `+Y`, `+Z` directions expressed in the parent frame.
+
+**CRAFT_MOUNT_POS / CRAFT_MOUNT_QUAT**
+
+These place the CRAFT `base` body relative to DexJoCo’s `attachment_site`.
+
+```python
+CRAFT_MOUNT_POS = (-0.0132, -0.0119, -0.0511)
+CRAFT_MOUNT_QUAT = (0.5020, -0.4985, -0.4980, 0.5015)
+```
+
+Approximate local axes of CRAFT base in the attachment-site frame:
+
+```text
+CRAFT local +X -> [ 0.001,  1.000,  0.000]
+CRAFT local +Y -> [-0.007,  0.000, -1.000]
+CRAFT local +Z -> [-1.000,  0.001,  0.007]
+```
+
+So the CRAFT base is mostly rotated such that:
+- CRAFT `+X` points along attachment `+Y`
+- CRAFT `+Y` points along attachment `-Z`
+- CRAFT `+Z` points along attachment `-X`
+
+**CRAFT_DIGIT_OFFSETS**
+These are local body positions inside the CRAFT model, mostly relative to the CRAFT palm/base hierarchy:
+
+```python
+"index1":  (0.0141, 0.0, -0.0026)
+"middle1": (0.0141, 0.0,  0.0050)
+"ring1":   (0.0141, 0.0, -0.0025)
+"pinky1":  (0.0141, 0.0, -0.0099)
+"thumbmcp":(-0.0338, 0.0144, -0.0276)
+```
+
+The non-thumb fingers are shifted to preserve CRAFT’s close spacing while aligning the group to Allegro. These are not world positions. They are local offsets applied before the CRAFT model is attached to the robot.
+
+**CRAFT_DIGIT_QUATS**
+Currently only thumb MCP is overridden:
+
+```python
+"thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494)
+```
+
+Approximate local axes of `thumbmcp` in its parent frame:
+
+```text
+thumbmcp local +X -> [ 0.632, -0.209, -0.746]
+thumbmcp local +Y -> [-0.306,  0.818, -0.488]
+thumbmcp local +Z -> [ 0.712,  0.537,  0.453]
+```
+
+After combining with `CRAFT_MOUNT_QUAT`, approximate thumb MCP axes in the attachment-site frame are:
+
+```text
+thumbmcp local +X -> [ 0.748,  0.631,  0.204]
+thumbmcp local +Y -> [ 0.482, -0.306, -0.821]
+thumbmcp local +Z -> [-0.456,  0.713, -0.534]
+```
+
+**CRAFT_ALLEGRO_THUMB_JOINTS**
+These override thumb joint axes and one pivot position:
+
+```python
+"thumb_mcp": {
+    "axis": (-0.6905, -0.5068, 0.5161),
+},
+"thumb_2": {
+    "axis": (-0.3184, -0.4277, -0.8460),
+    "pos": (-0.0221, -0.1265, -0.0481),
+},
+```
+
+Important: MuJoCo `joint.axis` is expressed in the **local body frame of that joint/body**, not directly in world frame.
+
+So `thumb_mcp.axis = (-0.6905, -0.5068, 0.5161)` means the hinge rotates around that vector in the `thumbmcp` body frame. To see it in the parent/attachment frame, multiply by the body rotation matrix.
+
+Approximate transformed axes:
+
+```text
+thumb_mcp axis in thumbmcp parent frame -> [ 0.086,  0.007,  0.996]
+thumb_mcp axis in attachment-site frame -> [-0.996,  0.087,  0.000]
+
+thumb_2 axis in thumbmcp parent frame   -> [-0.673, -0.737,  0.063]
+thumb_2 axis in attachment-site frame   -> [-0.059, -0.673,  0.738]
+```
+
+So the thumb overrides are trying to make the first two CRAFT thumb hinge axes behave like Allegro’s corresponding thumb joints after all the body rotations are applied.
