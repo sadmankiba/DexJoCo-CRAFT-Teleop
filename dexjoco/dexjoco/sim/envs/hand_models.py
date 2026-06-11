@@ -141,12 +141,22 @@ CRAFT_COMMAND_ACTUATOR_NAMES = tuple(
     )
 )
 CRAFT_FINGER_SIDEWAYS_SCALE = 0.1
+CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = 0.75
 # CRAFT permits much wider non-thumb abduction/adduction than Allegro. Keep
 # the XML limits intact, but use this narrower range at the compatibility layer.
 CRAFT_MAPPING_CTRL_RANGE = CRAFT_CTRL_RANGE.copy()
 _CRAFT_FINGER_SIDEWAYS_INDICES = np.asarray((0, 3, 6, 9))
 CRAFT_MAPPING_CTRL_RANGE[_CRAFT_FINGER_SIDEWAYS_INDICES] *= (
     CRAFT_FINGER_SIDEWAYS_SCALE
+)
+_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES = np.asarray((2, 5, 8, 11, 14))
+CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 1] = (
+    CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 0]
+    + CRAFT_COUPLED_MEDIAL_DISTAL_SCALE
+    * np.diff(
+        CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES],
+        axis=1,
+    ).ravel()
 )
 # Match the angular spans of Allegro's first two thumb joints while centering
 # them in the corresponding CRAFT joint ranges.
@@ -218,7 +228,7 @@ def allegro_to_craft(allegro: np.ndarray) -> np.ndarray:
         raise ValueError(f"Expected 16 Allegro targets, got shape {allegro.shape}.")
 
     def digit(values: np.ndarray) -> tuple[float, float, float]:
-        return float(values[0]), float(values[1]), float(np.mean(values[2:4]))
+        return float(values[0]), float(values[1]), float(values[2])
 
     percent = _normalize(allegro, ALLEGRO_CTRL_LOW, ALLEGRO_CTRL_HIGH)
     index = digit(percent[0:4])

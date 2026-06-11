@@ -19,12 +19,14 @@ ALLEGRO_CTRL_RANGE = _HAND_MODELS.ALLEGRO_CTRL_RANGE
 ALLEGRO_HOME = _HAND_MODELS.ALLEGRO_HOME
 CRAFT_ACTUATOR_NAMES = _HAND_MODELS.CRAFT_ACTUATOR_NAMES
 CRAFT_ACTUATED_JOINT_INDICES = _HAND_MODELS.CRAFT_ACTUATED_JOINT_INDICES
+CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = _HAND_MODELS.CRAFT_COUPLED_MEDIAL_DISTAL_SCALE
 CRAFT_CTRL_HIGH = _HAND_MODELS.CRAFT_CTRL_HIGH
 CRAFT_CTRL_LOW = _HAND_MODELS.CRAFT_CTRL_LOW
 CRAFT_CTRL_RANGE = _HAND_MODELS.CRAFT_CTRL_RANGE
 CRAFT_MAPPING_CTRL_HIGH = _HAND_MODELS.CRAFT_MAPPING_CTRL_HIGH
 CRAFT_MAPPING_CTRL_LOW = _HAND_MODELS.CRAFT_MAPPING_CTRL_LOW
 CRAFT_MAPPING_CTRL_RANGE = _HAND_MODELS.CRAFT_MAPPING_CTRL_RANGE
+CRAFT_VALUE_MAX = _HAND_MODELS.CRAFT_VALUE_MAX
 SingleArmHand = _HAND_MODELS.SingleArmHand
 allegro_to_craft = _HAND_MODELS.allegro_to_craft
 compose_craft_hand_model = _HAND_MODELS.compose_craft_hand_model
@@ -68,7 +70,7 @@ def test_allegro_to_craft_maps_equivalent_range_percentages(source, expected):
         (CRAFT_CTRL_LOW, ALLEGRO_CTRL_LOW),
         (CRAFT_CTRL_HIGH, ALLEGRO_CTRL_HIGH),
         (
-            0.5 * (CRAFT_CTRL_LOW + CRAFT_CTRL_HIGH),
+            0.5 * (CRAFT_MAPPING_CTRL_LOW + CRAFT_MAPPING_CTRL_HIGH),
             0.5 * (ALLEGRO_CTRL_LOW + ALLEGRO_CTRL_HIGH),
         ),
     ),
@@ -80,7 +82,11 @@ def test_craft_to_allegro_maps_equivalent_range_percentages(source, expected):
 def test_craft_mapping_limits_non_thumb_sideways_ranges_to_one_tenth():
     sideways = np.asarray((0, 3, 6, 9))
     unchanged = np.asarray(
-        tuple(index for index in range(15) if index not in (*sideways, 12, 13))
+        tuple(
+            index
+            for index in range(15)
+            if index not in (*sideways, 2, 5, 8, 11, 12, 13, 14)
+        )
     )
 
     np.testing.assert_allclose(
@@ -91,6 +97,16 @@ def test_craft_mapping_limits_non_thumb_sideways_ranges_to_one_tenth():
     )
 
 
+def test_craft_mapping_limits_coupled_medial_distal_ranges_to_75_percent():
+    coupled = np.asarray((2, 5, 8, 11, 14))
+    expected = CRAFT_CTRL_RANGE[coupled].copy()
+    expected[:, 1] = expected[:, 0] + CRAFT_COUPLED_MEDIAL_DISTAL_SCALE * np.diff(
+        expected, axis=1
+    ).ravel()
+
+    np.testing.assert_allclose(CRAFT_MAPPING_CTRL_RANGE[coupled], expected)
+
+
 def test_craft_mapping_matches_first_two_allegro_thumb_angular_spans():
     np.testing.assert_allclose(
         np.diff(CRAFT_MAPPING_CTRL_RANGE[12:14], axis=1),
@@ -98,7 +114,7 @@ def test_craft_mapping_matches_first_two_allegro_thumb_angular_spans():
     )
 
 
-def test_allegro_to_craft_uses_normalized_coupling_and_duplicates_ring():
+def test_allegro_to_craft_uses_medial_for_coupled_joint_and_duplicates_ring():
     allegro_percent = np.zeros(16, dtype=np.float64)
     allegro_percent[8:12] = (0.2, 0.4, 0.25, 0.75)
     craft = allegro_to_craft(
@@ -106,7 +122,7 @@ def test_allegro_to_craft_uses_normalized_coupling_and_duplicates_ring():
     )
     craft_percent = _percent(craft, CRAFT_MAPPING_CTRL_LOW, CRAFT_MAPPING_CTRL_HIGH)
 
-    np.testing.assert_allclose(craft_percent[6:9], (0.2, 0.4, 0.5))
+    np.testing.assert_allclose(craft_percent[6:9], (0.2, 0.4, 0.25))
     np.testing.assert_allclose(craft_percent[9:12], craft_percent[6:9])
 
 
@@ -115,7 +131,7 @@ def test_craft_to_allegro_averages_ring_pinky_and_duplicates_coupled():
     craft_percent[6:9] = (0.2, 0.4, 0.6)
     craft_percent[9:12] = (0.8, 0.6, 0.2)
     allegro = craft_to_allegro(
-        _from_percent(CRAFT_CTRL_LOW, CRAFT_CTRL_HIGH, craft_percent)
+        _from_percent(CRAFT_MAPPING_CTRL_LOW, CRAFT_MAPPING_CTRL_HIGH, craft_percent)
     )
     allegro_percent = _percent(allegro, ALLEGRO_CTRL_LOW, ALLEGRO_CTRL_HIGH)
 
@@ -263,7 +279,7 @@ def test_single_arm_hand_supports_direct_craft_targets():
     data = mujoco.MjData(model)
     hand = SingleArmHand(model, "craft")
 
-    direct_targets = CRAFT_CTRL_HIGH + 0.25
+    direct_targets = np.full(15, CRAFT_VALUE_MAX + 0.25)
     hand.apply_direct(data, direct_targets)
     np.testing.assert_allclose(data.ctrl[hand.ctrl_ids], CRAFT_CTRL_HIGH)
 
