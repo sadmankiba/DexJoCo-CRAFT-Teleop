@@ -9,6 +9,7 @@ os.environ.setdefault("MUJOCO_GL", "egl")
 
 import imageio
 import numpy as np
+from dexjoco.data.control_value_overlay import ControlValueOverlay
 from scipy.spatial.transform import Rotation
 
 from dexjoco.sim.envs.hand_models import (
@@ -101,6 +102,14 @@ def _parse_args() -> argparse.Namespace:
         help="Observation camera to record. Falls back to the first available camera.",
     )
     parser.add_argument("--fps", type=int, default=30)
+    parser.add_argument(
+        "--overlay-control-values",
+        action="store_true",
+        help=(
+            "Draw Allegro-compatible hand control values, and mapped CRAFT "
+            "values when --hand craft, on the saved video."
+        ),
+    )
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument(
         "--steps",
@@ -376,12 +385,24 @@ def main() -> None:
                 hold_steps=args.pose_hold_steps,
             )
 
+        control_overlay = (
+            ControlValueOverlay(args.hand, hand_starts=(7,))
+            if args.overlay_control_values
+            else None
+        )
+
         writer = imageio.get_writer(video_path, fps=args.fps)
-        writer.append_data(obs[camera])
+        frame = obs[camera]
+        if control_overlay is not None:
+            frame = control_overlay.apply(frame, initial_action)
+        writer.append_data(frame)
         frame_count = 1
         for action in actions:
             obs, _, terminated, truncated, _ = env.step(action)
-            writer.append_data(obs[camera])
+            frame = obs[camera]
+            if control_overlay is not None:
+                frame = control_overlay.apply(frame, action)
+            writer.append_data(frame)
             frame_count += 1
             if terminated or truncated:
                 print(

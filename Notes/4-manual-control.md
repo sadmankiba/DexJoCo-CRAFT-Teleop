@@ -103,14 +103,15 @@ three parts of a sweep. The default value of 10 produces smooth movement while
 keeping the complete sweep below the normal 1000-step task horizon.
 
 CRAFT is available for every single-arm task listed above. The script still
-prints and sweeps the Allegro-compatible controls. In a CRAFT environment, ring and
-pinky move together, while the normalized average of each Allegro
-medial/distal pair becomes the physical CRAFT coupled target. Non-thumb
-sideways controls use one tenth of CRAFT's physical XML range so their
-abduction/adduction better matches Allegro. The composed CRAFT model also
-uses Allegro-compatible first-two thumb axes, pivot spacing, angular spans,
-and home pose, so `thj0` and `thj1` sweeps exercise corresponding CRAFT thumb
-motions.
+prints and sweeps the Allegro-compatible controls. In a CRAFT environment,
+ring and pinky move together, while each Allegro medial control becomes the
+physical CRAFT coupled medial-distal target. Allegro distal predictions are
+ignored for that coupled CRAFT actuator to reduce over-curling. Non-thumb
+sideways controls use one tenth of CRAFT's physical XML range, and coupled
+medial-distal controls use 75% of the physical range. The composed CRAFT model
+also uses Allegro-compatible first-two thumb axes, pivot spacing, angular
+spans, and home pose, so `thj0` and `thj1` sweeps exercise corresponding CRAFT
+thumb motions.
 
 ## Scripted hand poses
 
@@ -154,6 +155,11 @@ MUJOCO_GL=egl python scripts/manual_action.py \
   --video-path outputs/manual_water_plant_wrist.mp4
 ```
 
+Add `--overlay-control-values` to draw per-frame hand target values on the
+saved video. Allegro runs show the 16 policy-space controls in a table. CRAFT
+runs show that same Allegro-space target table followed by the mapped CRAFT
+actuator table.
+
 If `--video-path` is omitted, the output path is:
 
 ```text
@@ -178,6 +184,7 @@ dynamics randomization.
 --camera               Camera observation to record
 --video-path           Output MP4 path
 --fps                  Output video frame rate
+--overlay-control-values  Draw Allegro/CRAFT hand control tables on the video
 --seed                 Environment and random-action seed
 --randomize            Enable scene randomization
 --randomize-dynamics   Enable dynamics randomization
