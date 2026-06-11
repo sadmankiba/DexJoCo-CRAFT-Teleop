@@ -319,19 +319,33 @@ Those percentages map to CRAFT's 15 actuators as follows:
 
 ```text
 normalized Allegro digit [sideways, forward, medial, distal]
-    -> normalized CRAFT digit [sideways, forward, average(medial, distal)]
+    -> normalized CRAFT digit [sideways, forward, medial]
 
 Allegro ring -> CRAFT ring and CRAFT pinky
 ```
 
 The mapped percentages are then denormalized into CRAFT's physical actuator
-ranges, with one deliberate exception. CRAFT permits substantially wider
-non-thumb abduction/adduction than Allegro, so the mapping uses one tenth of
-the XML sideways range for index, middle, ring, and pinky:
+ranges, with deliberate compatibility exceptions. CRAFT permits substantially
+wider non-thumb abduction/adduction than Allegro, so the mapping uses one
+tenth of the XML sideways range for index, middle, ring, and pinky:
 
 ```text
 CRAFT XML sideways range:      [-1.5710, 1.5710]
 CRAFT compatibility range:     [-0.1571, 0.1571]
+```
+
+For non-thumb coupled medial-distal actuators, the mapping uses the Allegro
+medial percentage and ignores Allegro distal to avoid over-curling. These
+non-thumb coupled controls use 75% of the physical CRAFT XML range. The CRAFT
+thumb keeps broad physical ranges in the compatibility mapping, except
+`craft_thumb_mcp` starts at Allegro `thj0`'s lower value instead of CRAFT's
+fully tucked lower stop:
+
+```text
+CRAFT thumb_mcp XML range:           [-1.5710, 1.5710]
+CRAFT thumb_mcp compatibility range: [ 0.2630, 1.5710]
+CRAFT thumb_2 compatibility range:   [-0.3920, 2.0000]
+CRAFT thumb_3 compatibility range:   [ 0.0000, 1.9200]
 ```
 
 The CRAFT XML limits remain unchanged. CRAFT state is converted back
@@ -366,15 +380,15 @@ and modifies the composed CRAFT model through reusable helpers in
 - `align_craft_spec_to_allegro()` applies the complete mount, digit, and thumb
   alignment to any standalone CRAFT `MjSpec`; it is not tied to
   `water_plant`.
-- The first two CRAFT thumb compatibility ranges use the same angular spans
-  as Allegro `thj0` and `thj1`.
+- The CRAFT thumb compatibility range keeps broad CRAFT limits while raising
+  the `thumb_mcp` lower bound to Allegro `thj0`'s lower/home-adjacent value so
+  reset does not drive the thumb to CRAFT's fully tucked physical stop.
 - The CRAFT home pose is derived from `ALLEGRO_HOME` rather than resetting all
   CRAFT joints to zero.
 
-At corresponding normalized controls, the first two CRAFT thumb axes and
-their pivot-to-pivot vector match Allegro throughout the first-joint range.
-Tests also verify the mapping order and angular spans. The original
-`craft_hand_robosuite.xml` remains unchanged.
+Tests verify the configured first-two CRAFT thumb axes, the adjusted second
+thumb pivot, the mapping order, and the configured compatibility ranges. The
+original `craft_hand_robosuite.xml` remains unchanged.
 
 This does not make every CRAFT thumb mesh point follow the Allegro thumb
 exactly. The hands have different link shapes, link lengths, distal joints,

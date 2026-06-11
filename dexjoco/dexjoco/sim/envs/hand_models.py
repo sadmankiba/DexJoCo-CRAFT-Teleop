@@ -149,7 +149,7 @@ _CRAFT_FINGER_SIDEWAYS_INDICES = np.asarray((0, 3, 6, 9))
 CRAFT_MAPPING_CTRL_RANGE[_CRAFT_FINGER_SIDEWAYS_INDICES] *= (
     CRAFT_FINGER_SIDEWAYS_SCALE
 )
-_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES = np.asarray((2, 5, 8, 11, 14))
+_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES = np.asarray((2, 5, 8, 11))
 CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 1] = (
     CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 0]
     + CRAFT_COUPLED_MEDIAL_DISTAL_SCALE
@@ -158,14 +158,12 @@ CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 1] = (
         axis=1,
     ).ravel()
 )
-# Match the angular spans of Allegro's first two thumb joints while centering
-# them in the corresponding CRAFT joint ranges.
-_ALLEGRO_THUMB_SPANS = np.diff(ALLEGRO_CTRL_RANGE[12:14], axis=1).ravel()
-CRAFT_MAPPING_CTRL_RANGE[12] = 0.5 * _ALLEGRO_THUMB_SPANS[0] * np.asarray((-1, 1))
-CRAFT_MAPPING_CTRL_RANGE[13] = (
-    CRAFT_CTRL_RANGE[13].mean()
-    + 0.5 * _ALLEGRO_THUMB_SPANS[1] * np.asarray((-1, 1))
-)
+
+# Keep the CRAFT thumb's physical range broad, but start the thumb MCP
+# compatibility range from Allegro thj0's lower/home-adjacent limit. This avoids
+# mapping Allegro home to CRAFT's fully tucked physical lower stop.
+CRAFT_MAPPING_CTRL_RANGE[12, 0] = ALLEGRO_CTRL_RANGE[12, 0]
+
 CRAFT_MAPPING_CTRL_LOW = CRAFT_MAPPING_CTRL_RANGE[:, 0]
 CRAFT_MAPPING_CTRL_HIGH = CRAFT_MAPPING_CTRL_RANGE[:, 1]
 
@@ -194,9 +192,9 @@ CRAFT_DIGIT_QUATS = {
     # thumbmcp translation so the thumb stays tucked toward the fingers.
     "thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494),
 }
-# Fitted in the standard Allegro-aligned CRAFT body frames. These make the
-# first two CRAFT thumb axes and their pivot-to-pivot vector match Allegro at
-# the corresponding normalized midpoint pose.
+# Fitted in the standard Allegro-aligned CRAFT body frames. These keep the
+# first two CRAFT thumb controls in Allegro-like directions while preserving
+# the broader CRAFT thumb control ranges.
 CRAFT_ALLEGRO_THUMB_JOINTS = {
     "thumb_mcp": {
         "axis": (-0.69052477, -0.50675370, 0.51611649),

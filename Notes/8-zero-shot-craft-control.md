@@ -14,6 +14,14 @@ Implemented? Yes.
 
 When grasping an object, predicted control of thumb makes it facing away from fingers (not opposition). So, grasping fails. 
 
+Observation
+- The current CRAFT thumb mapping keeps `thumb_2` and `thumb_3` on their full
+  physical XML control ranges, while `thumb_mcp` starts from Allegro `thj0`'s
+  lower value instead of CRAFT's fully tucked physical lower stop.
+- CRAFT's initial thumb orientation is different from Allegro. From initial
+  pose, Allegro's medial 100% moves it to other fingers, but CRAFT's medial
+  100% moves it towards palm.
+
 Improvement: 
 - Make predictions create opposition in craft.
 - Test creating opposition with same joint control for both allegro and craft hand 
@@ -39,6 +47,6 @@ Observation:
 
 Improvement: 
 1. Instead of averaging medial and distal of allegro for craft's coupled joint control, ignore allegro's distal and only consider allegro's medial. 
-2. Reduce craft's control limit for coupled distal + medial to 75%. We have done similar scaling for sideways (where we scaled the range to 10%)
+2. Reduce non-thumb CRAFT control limit for coupled distal + medial to 75%. We have done similar scaling for sideways (where we scaled the range to 10%)
 
 Implemented? Yes.

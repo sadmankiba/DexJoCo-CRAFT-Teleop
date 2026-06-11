@@ -19,6 +19,7 @@ ALLEGRO_CTRL_RANGE = _HAND_MODELS.ALLEGRO_CTRL_RANGE
 ALLEGRO_HOME = _HAND_MODELS.ALLEGRO_HOME
 CRAFT_ACTUATOR_NAMES = _HAND_MODELS.CRAFT_ACTUATOR_NAMES
 CRAFT_ACTUATED_JOINT_INDICES = _HAND_MODELS.CRAFT_ACTUATED_JOINT_INDICES
+CRAFT_ALLEGRO_THUMB_JOINTS = _HAND_MODELS.CRAFT_ALLEGRO_THUMB_JOINTS
 CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = _HAND_MODELS.CRAFT_COUPLED_MEDIAL_DISTAL_SCALE
 CRAFT_CTRL_HIGH = _HAND_MODELS.CRAFT_CTRL_HIGH
 CRAFT_CTRL_LOW = _HAND_MODELS.CRAFT_CTRL_LOW
@@ -97,21 +98,22 @@ def test_craft_mapping_limits_non_thumb_sideways_ranges_to_one_tenth():
     )
 
 
-def test_craft_mapping_limits_coupled_medial_distal_ranges_to_75_percent():
-    coupled = np.asarray((2, 5, 8, 11, 14))
+def test_craft_mapping_limits_non_thumb_coupled_medial_distal_ranges_to_75_percent():
+    coupled = np.asarray((2, 5, 8, 11))
     expected = CRAFT_CTRL_RANGE[coupled].copy()
     expected[:, 1] = expected[:, 0] + CRAFT_COUPLED_MEDIAL_DISTAL_SCALE * np.diff(
         expected, axis=1
     ).ravel()
 
     np.testing.assert_allclose(CRAFT_MAPPING_CTRL_RANGE[coupled], expected)
+    np.testing.assert_allclose(CRAFT_MAPPING_CTRL_RANGE[14], CRAFT_CTRL_RANGE[14])
 
 
-def test_craft_mapping_matches_first_two_allegro_thumb_angular_spans():
-    np.testing.assert_allclose(
-        np.diff(CRAFT_MAPPING_CTRL_RANGE[12:14], axis=1),
-        np.diff(ALLEGRO_CTRL_RANGE[12:14], axis=1),
-    )
+def test_craft_mapping_keeps_configured_thumb_ranges():
+    expected = CRAFT_CTRL_RANGE[12:15].copy()
+    expected[0, 0] = ALLEGRO_CTRL_LOW[12]
+
+    np.testing.assert_allclose(CRAFT_MAPPING_CTRL_RANGE[12:15], expected)
 
 
 def test_allegro_to_craft_uses_medial_for_coupled_joint_and_duplicates_ring():
@@ -167,37 +169,14 @@ def test_craft_joint_positions_rejects_wrong_shape():
         craft_joint_positions(np.zeros(16))
 
 
-def test_composed_craft_thumb_matches_allegro_axes_and_pivot_spacing():
-    allegro_model = mujoco.MjModel.from_xml_path(str(ARENA_XML))
+def test_composed_craft_thumb_uses_configured_axes_and_pivot():
     craft_model = compose_craft_hand_model(ARENA_XML)
-    allegro_data = mujoco.MjData(allegro_model)
-    craft_data = mujoco.MjData(craft_model)
-    allegro_ids = [allegro_model.joint(name).id for name in ("thj0", "thj1")]
-    craft_ids = [
-        craft_model.joint(name).id
-        for name in ("craft_thumb_mcp", "craft_thumb_2")
-    ]
-    for percent in (0.0, 0.5, 1.0):
-        for index, name in enumerate(("thj0", "thj1")):
-            joint = allegro_model.joint(name)
-            low, high = ALLEGRO_CTRL_RANGE[12 + index]
-            allegro_data.qpos[joint.qposadr[0]] = low + percent * (high - low)
-        for index, name in enumerate(("craft_thumb_mcp", "craft_thumb_2")):
-            joint = craft_model.joint(name)
-            low, high = CRAFT_MAPPING_CTRL_RANGE[12 + index]
-            craft_data.qpos[joint.qposadr[0]] = low + percent * (high - low)
 
-        mujoco.mj_forward(allegro_model, allegro_data)
-        mujoco.mj_forward(craft_model, craft_data)
-        np.testing.assert_allclose(
-            craft_data.xaxis[craft_ids], allegro_data.xaxis[allegro_ids], atol=1e-7
-        )
-        np.testing.assert_allclose(
-            craft_data.xanchor[craft_ids[1]] - craft_data.xanchor[craft_ids[0]],
-            allegro_data.xanchor[allegro_ids[1]]
-            - allegro_data.xanchor[allegro_ids[0]],
-            atol=1e-7,
-        )
+    for short_name, properties in CRAFT_ALLEGRO_THUMB_JOINTS.items():
+        joint = craft_model.joint(f"craft_{short_name}")
+        np.testing.assert_allclose(craft_model.jnt_axis[joint.id], properties["axis"])
+        if "pos" in properties:
+            np.testing.assert_allclose(craft_model.jnt_pos[joint.id], properties["pos"])
 
 
 def test_composed_craft_non_thumb_fingers_keep_original_close_spacing():

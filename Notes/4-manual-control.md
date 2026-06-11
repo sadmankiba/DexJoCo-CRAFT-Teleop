@@ -95,6 +95,7 @@ MUJOCO_GL=egl python scripts/manual_action.py \
   --hand craft \
   --mode sweep \
   --steps-per-segment 10 \
+  --overlay-control-values \
   --video-path outputs/manual_water_plant_craft_sweep.mp4
 ```
 
@@ -107,11 +108,13 @@ prints and sweeps the Allegro-compatible controls. In a CRAFT environment,
 ring and pinky move together, while each Allegro medial control becomes the
 physical CRAFT coupled medial-distal target. Allegro distal predictions are
 ignored for that coupled CRAFT actuator to reduce over-curling. Non-thumb
-sideways controls use one tenth of CRAFT's physical XML range, and coupled
-medial-distal controls use 75% of the physical range. The composed CRAFT model
-also uses Allegro-compatible first-two thumb axes, pivot spacing, angular
-spans, and home pose, so `thj0` and `thj1` sweeps exercise corresponding CRAFT
-thumb motions.
+sideways controls use one tenth of CRAFT's physical XML range, and non-thumb
+coupled medial-distal controls use 75% of the physical range. The CRAFT thumb
+keeps broad physical limits in the compatibility mapping, with `thumb_mcp`
+starting from Allegro `thj0`'s lower value to avoid a fully tucked reset pose.
+The composed CRAFT model also uses Allegro-compatible first-two thumb axes,
+pivot spacing, and home pose, so `thj0` and `thj1` sweeps exercise
+corresponding CRAFT thumb motions.
 
 ## Scripted hand poses
 
