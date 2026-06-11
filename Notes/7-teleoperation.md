@@ -407,7 +407,7 @@ Stable HaMeR teleoperation settings live in
 The same wrapper is available for these single-arm tasks:
 `water_plant`, `click_mouse`, `fold_glasses`, `hammer_nail`, `pick_bucket`,
 and `pinch_tongs`. The collection script only needs the run-specific source
-settings:
+settings:[text](../click_mouse_failure_1_2026-06-10_13-18-57_580766)
 
 ```bash
 MUJOCO_GL=egl python scripts/record_demos_zarr.py \

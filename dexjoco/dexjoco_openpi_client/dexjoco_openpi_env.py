@@ -68,6 +68,7 @@ class DexJoCoOpenPIEnv:
         self.obs = {}
         # Latest raw camera frames, kept at original resolution for recording.
         self._raw_obs: dict = {}
+        self.last_policy_action: np.ndarray | None = None
         self._done = False
         self._success = False
 
@@ -107,6 +108,7 @@ class DexJoCoOpenPIEnv:
         obs, _ = self.env.reset()
         self._done = False
         self._success = False
+        self.last_policy_action = None
 
         self._update_raw_obs(obs)
         self.obs = self._process_obs(obs)
@@ -121,6 +123,7 @@ class DexJoCoOpenPIEnv:
                 l_xyz(3), l_rotvec(3), l_hand(16)].
         """
         assert self.env is not None, "Environment not started. Call start() first."
+        self.last_policy_action = np.asarray(action, dtype=np.float64).copy()
         env_action = self._process_action(action)
         obs, reward, terminated, truncated, info = self.env.step(env_action)
 

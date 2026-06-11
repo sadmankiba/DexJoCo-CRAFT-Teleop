@@ -45,6 +45,16 @@ MUJOCO_GL=egl dexjoco-openpi-eval \
   --hand craft
 ```
 
+To show per-frame finger control values in the saved front-camera video, add:
+
+```bash
+--overlay-control-values
+```
+
+For Allegro runs, the overlay shows four joint targets per finger plus their
+control-range percentage. For CRAFT runs, it first shows the Allegro-space
+policy prediction, then the mapped CRAFT targets.
+
 CRAFT evaluation is accepted for all single-arm tasks. The policy still
 receives Allegro-compatible observations and predicts the same Allegro-space
 actions. `DexJoCoOpenPIEnv` selects the physical hand during environment
@@ -243,6 +253,8 @@ policy.
 - `--render-mode rgb_array`: Headless rendering and video recording.
 - `--render-mode human`: Interactive window rendering.
 - `--hand allegro|craft`: Select the physical hand for a single-arm task.
+- `--overlay-control-values`: Draw finger control tables on the saved
+  front-camera video.
 - `--rand-full`: Enable full visual randomization.
 - `--randomize-dynamics`: Enable dynamics randomization.
 - `--replan-ratio`: Request another action chunk when the remaining buffer
