@@ -142,7 +142,7 @@ CRAFT_COMMAND_ACTUATOR_NAMES = tuple(
 )
 CRAFT_FINGER_SIDEWAYS_SCALE = 0.1
 CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = 0.75
-CRAFT_THUMB_PROXIMAL_HIGH_SCALE = 0.8
+CRAFT_THUMB_PROXIMAL_HIGH_SCALE = 0.5
 # CRAFT permits much wider non-thumb abduction/adduction than Allegro. Keep
 # the XML limits intact, but use this narrower range at the compatibility layer.
 CRAFT_MAPPING_CTRL_RANGE = CRAFT_CTRL_RANGE.copy()
@@ -185,15 +185,16 @@ CRAFT_NON_THUMB_CENTER_OFFSET = 0.01410625
 CRAFT_DIGIT_OFFSETS = {
     # Preserve the fitted group center and depth alignment while retaining
     # CRAFT's original close non-thumb finger spacing.
-    "index1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002555),
-    "middle1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, 0.005007),
-    "ring1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002452),
-    "pinky1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.009911),
-    "thumbmcp": (-0.033758, 0.014369, -0.027598),
+    # "index1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002555),
+    # "middle1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, 0.005007),
+    # "ring1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002452),
+    # "pinky1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.009911),
+    # "thumbmcp": (-0.033758, 0.014369, -0.027598),
 }
 CRAFT_DIGIT_QUATS = {
     # Keep the thumb outward-facing, but pitch it slightly toward the other
     # fingers so the palm-down reset is less downward-facing.
+    # (w, x, y, z) 
     "thumbmcp": (0.900949749, 0, 0.42648511, 0.08),
 }
 # Fitted in the standard Allegro-aligned CRAFT body frames. These keep the
@@ -201,7 +202,9 @@ CRAFT_DIGIT_QUATS = {
 # the broader CRAFT thumb control ranges.
 CRAFT_ALLEGRO_THUMB_JOINTS = {
     "thumb_mcp": {
-        "axis": (-0.69052477, -0.50675370, 0.51611649),
+        # Positive MCP motion should steer the thumb toward the palm center,
+        # not directly toward the other finger roots.
+        "axis": (-0.7416198, 0.3, 0.6),
     },
     "thumb_2": {
         "axis": (-0.31841560, -0.42771621, -0.84597302),

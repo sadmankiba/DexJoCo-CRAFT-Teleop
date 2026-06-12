@@ -26,6 +26,7 @@ CRAFT_CTRL_LOW = _HAND_MODELS.CRAFT_CTRL_LOW
 CRAFT_CTRL_RANGE = _HAND_MODELS.CRAFT_CTRL_RANGE
 CRAFT_DIGIT_OFFSETS = _HAND_MODELS.CRAFT_DIGIT_OFFSETS
 CRAFT_DIGIT_QUATS = _HAND_MODELS.CRAFT_DIGIT_QUATS
+CRAFT_JOINT_NAMES = _HAND_MODELS.CRAFT_JOINT_NAMES
 CRAFT_MAPPING_CTRL_HIGH = _HAND_MODELS.CRAFT_MAPPING_CTRL_HIGH
 CRAFT_MAPPING_CTRL_LOW = _HAND_MODELS.CRAFT_MAPPING_CTRL_LOW
 CRAFT_MAPPING_CTRL_RANGE = _HAND_MODELS.CRAFT_MAPPING_CTRL_RANGE
@@ -185,6 +186,40 @@ def test_composed_craft_thumb_uses_configured_axes_and_pivot():
         np.testing.assert_allclose(craft_model.jnt_axis[joint.id], properties["axis"])
         if "pos" in properties:
             np.testing.assert_allclose(craft_model.jnt_pos[joint.id], properties["pos"])
+
+
+def test_thumb_mcp_positive_motion_moves_toward_palm_center_not_finger_roots():
+    craft_model = compose_craft_hand_model(ARENA_XML)
+    data = mujoco.MjData(craft_model)
+    craft_home = hand_home("craft")
+    for index, qpos_id in enumerate(CRAFT_ACTUATED_JOINT_INDICES):
+        joint = craft_model.joint(CRAFT_JOINT_NAMES[index])
+        data.qpos[joint.qposadr[0]] = craft_home[qpos_id]
+    mujoco.mj_forward(craft_model, data)
+
+    thumb_tip_joint = craft_model.joint("craft_thumb_4")
+    thumb_tip_home = data.xanchor[thumb_tip_joint.id].copy()
+    palm_center = data.site_xpos[craft_model.site("attachment_site").id].copy()
+    finger_root_center = np.mean(
+        [
+            data.xanchor[craft_model.joint(f"craft_{name}_1").id]
+            for name in ("index", "middle", "ring", "pinky")
+        ],
+        axis=0,
+    )
+
+    mcp_joint = craft_model.joint("craft_thumb_mcp")
+    data.qpos[mcp_joint.qposadr[0]] += 0.15
+    mujoco.mj_forward(craft_model, data)
+    motion = data.xanchor[thumb_tip_joint.id] - thumb_tip_home
+    motion /= np.linalg.norm(motion)
+    toward_palm = palm_center - thumb_tip_home
+    toward_palm /= np.linalg.norm(toward_palm)
+    toward_fingers = finger_root_center - thumb_tip_home
+    toward_fingers /= np.linalg.norm(toward_fingers)
+
+    assert np.dot(motion, toward_palm) > 0.35
+    assert np.dot(motion, toward_fingers) < 0.0
 
 
 def test_composed_craft_uses_configured_digit_offsets():

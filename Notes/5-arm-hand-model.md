@@ -496,4 +496,9 @@ These override thumb joint axes and one pivot position:
 
 Important: MuJoCo `joint.axis` is expressed in the **local body frame of that joint/body**, not directly in world frame.
 
-So `thumb_mcp.axis = vector` means the hinge rotates around that vector in the `thumbmcp` body frame. To see it in the parent/attachment frame, multiply by the body rotation matrix.
+So `thumb_mcp.axis = vector` means the hinge rotates around that vector in the
+`thumbmcp` body frame. To see it in the parent/attachment frame, multiply by
+the body rotation matrix. The current `thumb_mcp` axis is tuned so positive
+motion steers the thumb toward the palm-center/attachment region instead of
+closing straight toward the non-thumb finger roots, giving a more open V shape
+with the fingers.
