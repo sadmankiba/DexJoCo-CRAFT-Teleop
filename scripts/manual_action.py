@@ -220,26 +220,29 @@ def joint_sweep_actions(
     rotation_range: float,
 ) -> Iterator[np.ndarray]:
     """Yield sweeps of Cartesian arm controls followed by every hand joint."""
-    for axis, name in enumerate(ARM_TRANSLATION_NAMES):
-        initial = float(initial_action[axis])
-        low = initial - position_range
-        high = initial + position_range
-        print(f"Sweeping {name}: range=[{low:.4f}, {high:.4f}], initial={initial:.4f}")
-        for value in _sweep_values(initial, low, high, steps_per_segment):
-            action = initial_action.copy()
-            action[axis] = value
-            yield action
+    # for axis, name in enumerate(ARM_TRANSLATION_NAMES):
+    #     initial = float(initial_action[axis])
+    #     low = initial - position_range
+    #     high = initial + position_range
+    #     print(f"Sweeping {name}: range=[{low:.4f}, {high:.4f}], initial={initial:.4f}")
+    #     for value in _sweep_values(initial, low, high, steps_per_segment):
+    #         action = initial_action.copy()
+    #         action[axis] = value
+    #         yield action
 
-    for axis, name in enumerate(ARM_ROTATION_NAMES):
-        low = -rotation_range
-        high = rotation_range
-        print(f"Sweeping {name}: range=[{low:.4f}, {high:.4f}], initial=0.0000")
-        for value in _sweep_values(0.0, low, high, steps_per_segment):
-            delta = np.zeros(3, dtype=np.float64)
-            delta[axis] = value
-            yield _action_with_rotation_delta(initial_action, delta)
+    # for axis, name in enumerate(ARM_ROTATION_NAMES):
+    #     low = -rotation_range
+    #     high = rotation_range
+    #     print(f"Sweeping {name}: range=[{low:.4f}, {high:.4f}], initial=0.0000")
+    #     for value in _sweep_values(0.0, low, high, steps_per_segment):
+    #         delta = np.zeros(3, dtype=np.float64)
+    #         delta[axis] = value
+    #         yield _action_with_rotation_delta(initial_action, delta)
 
     for hand_index, name in enumerate(hand_names):
+        if hand_index < 11: 
+            continue
+
         action_index = 7 + hand_index
         initial = float(initial_action[action_index])
         low = float(hand_low[hand_index])

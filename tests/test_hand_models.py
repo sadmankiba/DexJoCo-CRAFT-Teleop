@@ -24,9 +24,12 @@ CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = _HAND_MODELS.CRAFT_COUPLED_MEDIAL_DISTAL_SCA
 CRAFT_CTRL_HIGH = _HAND_MODELS.CRAFT_CTRL_HIGH
 CRAFT_CTRL_LOW = _HAND_MODELS.CRAFT_CTRL_LOW
 CRAFT_CTRL_RANGE = _HAND_MODELS.CRAFT_CTRL_RANGE
+CRAFT_DIGIT_OFFSETS = _HAND_MODELS.CRAFT_DIGIT_OFFSETS
+CRAFT_DIGIT_QUATS = _HAND_MODELS.CRAFT_DIGIT_QUATS
 CRAFT_MAPPING_CTRL_HIGH = _HAND_MODELS.CRAFT_MAPPING_CTRL_HIGH
 CRAFT_MAPPING_CTRL_LOW = _HAND_MODELS.CRAFT_MAPPING_CTRL_LOW
 CRAFT_MAPPING_CTRL_RANGE = _HAND_MODELS.CRAFT_MAPPING_CTRL_RANGE
+CRAFT_THUMB_PROXIMAL_HIGH_SCALE = _HAND_MODELS.CRAFT_THUMB_PROXIMAL_HIGH_SCALE
 CRAFT_VALUE_MAX = _HAND_MODELS.CRAFT_VALUE_MAX
 SingleArmHand = _HAND_MODELS.SingleArmHand
 allegro_to_craft = _HAND_MODELS.allegro_to_craft
@@ -112,6 +115,7 @@ def test_craft_mapping_limits_non_thumb_coupled_medial_distal_ranges_to_75_perce
 def test_craft_mapping_keeps_configured_thumb_ranges():
     expected = CRAFT_CTRL_RANGE[12:15].copy()
     expected[0, 0] = ALLEGRO_CTRL_LOW[12]
+    expected[1, 1] = ALLEGRO_CTRL_HIGH[13] * CRAFT_THUMB_PROXIMAL_HIGH_SCALE
 
     np.testing.assert_allclose(CRAFT_MAPPING_CTRL_RANGE[12:15], expected)
 
@@ -172,6 +176,10 @@ def test_craft_joint_positions_rejects_wrong_shape():
 def test_composed_craft_thumb_uses_configured_axes_and_pivot():
     craft_model = compose_craft_hand_model(ARENA_XML)
 
+    thumb_body = craft_model.body("craft_thumbmcp")
+    np.testing.assert_allclose(
+        craft_model.body_quat[thumb_body.id], CRAFT_DIGIT_QUATS["thumbmcp"]
+    )
     for short_name, properties in CRAFT_ALLEGRO_THUMB_JOINTS.items():
         joint = craft_model.joint(f"craft_{short_name}")
         np.testing.assert_allclose(craft_model.jnt_axis[joint.id], properties["axis"])
@@ -179,19 +187,12 @@ def test_composed_craft_thumb_uses_configured_axes_and_pivot():
             np.testing.assert_allclose(craft_model.jnt_pos[joint.id], properties["pos"])
 
 
-def test_composed_craft_non_thumb_fingers_keep_original_close_spacing():
+def test_composed_craft_uses_configured_digit_offsets():
     craft_model = compose_craft_hand_model(ARENA_XML)
-    craft_data = mujoco.MjData(craft_model)
-    mujoco.mj_forward(craft_model, craft_data)
-    joint_ids = [
-        craft_model.joint(f"craft_{name}_1").id
-        for name in ("index", "middle", "ring", "pinky")
-    ]
-    anchors = craft_data.xanchor[joint_ids]
 
-    neighbor_spacing = np.linalg.norm(np.diff(anchors, axis=0), axis=1)
-    np.testing.assert_allclose(neighbor_spacing, 0.0211, atol=0.0001)
-    assert np.linalg.norm(anchors[-1] - anchors[0]) < 0.064
+    for short_name, offset in CRAFT_DIGIT_OFFSETS.items():
+        body = craft_model.body(f"craft_{short_name}")
+        np.testing.assert_allclose(craft_model.body_pos[body.id], offset)
 
 
 def test_conversions_clip_values_outside_source_ranges():

@@ -327,26 +327,18 @@ Allegro ring -> CRAFT ring and CRAFT pinky
 The mapped percentages are then denormalized into CRAFT's physical actuator
 ranges, with deliberate compatibility exceptions. CRAFT permits substantially
 wider non-thumb abduction/adduction than Allegro, so the mapping uses one
-tenth of the XML sideways range for index, middle, ring, and pinky:
-
-```text
-CRAFT XML sideways range:      [-1.5710, 1.5710]
-CRAFT compatibility range:     [-0.1571, 0.1571]
-```
+tenth of the XML sideways range for index, middle, ring, and pinky. The exact
+scale is defined by `CRAFT_FINGER_SIDEWAYS_SCALE` in `hand_models.py`.
 
 For non-thumb coupled medial-distal actuators, the mapping uses the Allegro
 medial percentage and ignores Allegro distal to avoid over-curling. These
-non-thumb coupled controls use 75% of the physical CRAFT XML range. The CRAFT
-thumb keeps broad physical ranges in the compatibility mapping, except
-`craft_thumb_mcp` starts at Allegro `thj0`'s lower value instead of CRAFT's
-fully tucked lower stop:
-
-```text
-CRAFT thumb_mcp XML range:           [-1.5710, 1.5710]
-CRAFT thumb_mcp compatibility range: [ 0.2630, 1.5710]
-CRAFT thumb_2 compatibility range:   [-0.3920, 2.0000]
-CRAFT thumb_3 compatibility range:   [ 0.0000, 1.9200]
-```
+non-thumb coupled controls use `CRAFT_COUPLED_MEDIAL_DISTAL_SCALE` of the
+physical CRAFT XML range. The CRAFT thumb keeps broad physical ranges in the
+compatibility mapping, with thumb-specific exceptions: `craft_thumb_mcp`
+starts at Allegro `thj0`'s lower value instead of CRAFT's fully tucked lower
+stop, and `craft_thumb_2` uses the Allegro `thj1` upper range scaled by
+`CRAFT_THUMB_PROXIMAL_HIGH_SCALE`. `craft_thumb_3` keeps its physical CRAFT
+range.
 
 The CRAFT XML limits remain unchanged. CRAFT state is converted back
 similarly: clip non-thumb sideways values to the compatibility range,
@@ -382,7 +374,8 @@ and modifies the composed CRAFT model through reusable helpers in
   `water_plant`.
 - The CRAFT thumb compatibility range keeps broad CRAFT limits while raising
   the `thumb_mcp` lower bound to Allegro `thj0`'s lower/home-adjacent value so
-  reset does not drive the thumb to CRAFT's fully tucked physical stop.
+  reset does not drive the thumb to CRAFT's fully tucked physical stop, and
+  caps `thumb_2` with `CRAFT_THUMB_PROXIMAL_HIGH_SCALE`.
 - The CRAFT home pose is derived from `ALLEGRO_HOME` rather than resetting all
   CRAFT joints to zero.
 
@@ -410,11 +403,9 @@ The composed model therefore uses an Allegro-palm / CRAFT-finger hybrid:
   are omitted.
 - A solved rigid mount transform aligns CRAFT's finger-length and
   finger-spread axes with the neutral Allegro hand.
-- The four non-thumb fingers retain CRAFT's original close spacing of about
-  `21 mm` between neighboring roots. A shared offset keeps the group centered
-  on the fitted hybrid mount, while per-finger depth offsets preserve the
-  natural finger-length profile. This reduces the index-to-pinky root span
-  from about `148 mm` in the earlier Allegro-matched layout to about `63 mm`.
+- The four non-thumb fingers retain CRAFT's close root spacing. A shared
+  offset keeps the group centered on the fitted hybrid mount, while per-finger
+  depth offsets preserve the natural finger-length profile.
 - The CRAFT thumb receives an additional rigid transform to align its neutral
   link centers with the Allegro thumb.
 - Contact exclusions between the retained Allegro palm and CRAFT moving links
@@ -485,66 +476,24 @@ So the CRAFT base is mostly rotated such that:
 - CRAFT `+Z` points along attachment `-X`
 
 **CRAFT_DIGIT_OFFSETS**
-These are local body positions inside the CRAFT model, mostly relative to the CRAFT palm/base hierarchy:
+These are local body positions inside the CRAFT model, mostly relative to the
+CRAFT palm/base hierarchy.
 
-```python
-"index1":  (0.0141, 0.0, -0.0026)
-"middle1": (0.0141, 0.0,  0.0050)
-"ring1":   (0.0141, 0.0, -0.0025)
-"pinky1":  (0.0141, 0.0, -0.0099)
-"thumbmcp":(-0.0338, 0.0144, -0.0276)
-```
-
-The non-thumb fingers are shifted to preserve CRAFT’s close spacing while aligning the group to Allegro. These are not world positions. They are local offsets applied before the CRAFT model is attached to the robot.
+The non-thumb fingers are shifted to preserve CRAFT's close spacing while
+aligning the group to Allegro. These are not world positions. They are local
+offsets applied before the CRAFT model is attached to the robot. The current
+offset values live in `CRAFT_DIGIT_OFFSETS`, and
+`tests/test_hand_models.py` verifies that the composed model uses those
+configured offsets.
 
 **CRAFT_DIGIT_QUATS**
-Currently only thumb MCP is overridden:
-
-```python
-"thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494)
-```
-
-Approximate local axes of `thumbmcp` in its parent frame:
-
-```text
-thumbmcp local +X -> [ 0.632, -0.209, -0.746]
-thumbmcp local +Y -> [-0.306,  0.818, -0.488]
-thumbmcp local +Z -> [ 0.712,  0.537,  0.453]
-```
-
-After combining with `CRAFT_MOUNT_QUAT`, approximate thumb MCP axes in the attachment-site frame are:
-
-```text
-thumbmcp local +X -> [ 0.748,  0.631,  0.204]
-thumbmcp local +Y -> [ 0.482, -0.306, -0.821]
-thumbmcp local +Z -> [-0.456,  0.713, -0.534]
-```
+Currently only thumb MCP is overridden. The current quaternion lives in
+`CRAFT_DIGIT_QUATS`; it is kept in code rather than repeated here because the
+thumb orientation is still being tuned.
 
 **CRAFT_ALLEGRO_THUMB_JOINTS**
 These override thumb joint axes and one pivot position:
 
-```python
-"thumb_mcp": {
-    "axis": (-0.6905, -0.5068, 0.5161),
-},
-"thumb_2": {
-    "axis": (-0.3184, -0.4277, -0.8460),
-    "pos": (-0.0221, -0.1265, -0.0481),
-},
-```
-
 Important: MuJoCo `joint.axis` is expressed in the **local body frame of that joint/body**, not directly in world frame.
 
-So `thumb_mcp.axis = (-0.6905, -0.5068, 0.5161)` means the hinge rotates around that vector in the `thumbmcp` body frame. To see it in the parent/attachment frame, multiply by the body rotation matrix.
-
-Approximate transformed axes:
-
-```text
-thumb_mcp axis in thumbmcp parent frame -> [ 0.086,  0.007,  0.996]
-thumb_mcp axis in attachment-site frame -> [-0.996,  0.087,  0.000]
-
-thumb_2 axis in thumbmcp parent frame   -> [-0.673, -0.737,  0.063]
-thumb_2 axis in attachment-site frame   -> [-0.059, -0.673,  0.738]
-```
-
-So the thumb overrides are trying to make the first two CRAFT thumb hinge axes behave like Allegro’s corresponding thumb joints after all the body rotations are applied.
+So `thumb_mcp.axis = vector` means the hinge rotates around that vector in the `thumbmcp` body frame. To see it in the parent/attachment frame, multiply by the body rotation matrix.

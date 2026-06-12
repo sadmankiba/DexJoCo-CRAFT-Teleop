@@ -142,6 +142,7 @@ CRAFT_COMMAND_ACTUATOR_NAMES = tuple(
 )
 CRAFT_FINGER_SIDEWAYS_SCALE = 0.1
 CRAFT_COUPLED_MEDIAL_DISTAL_SCALE = 0.75
+CRAFT_THUMB_PROXIMAL_HIGH_SCALE = 0.8
 # CRAFT permits much wider non-thumb abduction/adduction than Allegro. Keep
 # the XML limits intact, but use this narrower range at the compatibility layer.
 CRAFT_MAPPING_CTRL_RANGE = CRAFT_CTRL_RANGE.copy()
@@ -163,6 +164,9 @@ CRAFT_MAPPING_CTRL_RANGE[_CRAFT_COUPLED_MEDIAL_DISTAL_INDICES, 1] = (
 # compatibility range from Allegro thj0's lower/home-adjacent limit. This avoids
 # mapping Allegro home to CRAFT's fully tucked physical lower stop.
 CRAFT_MAPPING_CTRL_RANGE[12, 0] = ALLEGRO_CTRL_RANGE[12, 0]
+CRAFT_MAPPING_CTRL_RANGE[13, 1] = (
+    ALLEGRO_CTRL_RANGE[13, 1] * CRAFT_THUMB_PROXIMAL_HIGH_SCALE
+)
 
 CRAFT_MAPPING_CTRL_LOW = CRAFT_MAPPING_CTRL_RANGE[:, 0]
 CRAFT_MAPPING_CTRL_HIGH = CRAFT_MAPPING_CTRL_RANGE[:, 1]
@@ -188,9 +192,9 @@ CRAFT_DIGIT_OFFSETS = {
     "thumbmcp": (-0.033758, 0.014369, -0.027598),
 }
 CRAFT_DIGIT_QUATS = {
-    # Keep the fitted thumb body rotation, but preserve the original MJCF
-    # thumbmcp translation so the thumb stays tucked toward the fingers.
-    "thumbmcp": (0.851774, -0.300750, 0.428040, 0.028494),
+    # Keep the thumb outward-facing, but pitch it slightly toward the other
+    # fingers so the palm-down reset is less downward-facing.
+    "thumbmcp": (0.900949749, 0, 0.42648511, 0.08),
 }
 # Fitted in the standard Allegro-aligned CRAFT body frames. These keep the
 # first two CRAFT thumb controls in Allegro-like directions while preserving
