@@ -181,20 +181,14 @@ CRAFT_MOUNT_POS = np.asarray((-0.01324133, -0.01188763, -0.05111532))
 CRAFT_MOUNT_QUAT = np.asarray(
     (0.50200836, -0.49846561, -0.49800248, 0.50151089)
 )
-CRAFT_NON_THUMB_CENTER_OFFSET = 0.01410625
-CRAFT_DIGIT_OFFSETS = {
-    # Preserve the fitted group center and depth alignment while retaining
-    # CRAFT's original close non-thumb finger spacing.
-    # "index1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002555),
-    # "middle1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, 0.005007),
-    # "ring1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.002452),
-    # "pinky1": (CRAFT_NON_THUMB_CENTER_OFFSET, 0.0, -0.009911),
-    # "thumbmcp": (-0.033758, 0.014369, -0.027598),
-}
+
 CRAFT_DIGIT_QUATS = {
     # Keep the thumb outward-facing, but pitch it slightly toward the other
     # fingers so the palm-down reset is less downward-facing.
     # (w, x, y, z) 
+    # +ve x rotates clockwise around thumb's principal axis
+    # +ve y moves thumb towards the direction palm is facing 
+    # +ve z moves thumb towards the other fingers
     "thumbmcp": (0.900949749, 0, 0.42648511, 0.08),
 }
 # Fitted in the standard Allegro-aligned CRAFT body frames. These keep the
@@ -204,6 +198,9 @@ CRAFT_ALLEGRO_THUMB_JOINTS = {
     "thumb_mcp": {
         # Positive MCP motion should steer the thumb toward the palm center,
         # not directly toward the other finger roots.
+        # +ve x makes mcp action rotate thumb towards arm (back of wrist)
+        # +ve y makes mcp action rotate thumb away from other fingers
+        # +ve z makes mcp action rotate thumb to create opposition with other fingers
         "axis": (-0.7416198, 0.3, 0.6),
     },
     "thumb_2": {
@@ -303,8 +300,7 @@ def align_craft_spec_to_allegro(craft: mujoco.MjSpec) -> None:
     craft_base = craft.body("base")
     craft_base.pos = CRAFT_MOUNT_POS
     craft_base.quat = CRAFT_MOUNT_QUAT
-    for body_name, offset in CRAFT_DIGIT_OFFSETS.items():
-        craft.body(body_name).pos = offset
+
     for body_name, quat in CRAFT_DIGIT_QUATS.items():
         craft.body(body_name).quat = quat
     configure_allegro_compatible_craft_thumb(craft)
